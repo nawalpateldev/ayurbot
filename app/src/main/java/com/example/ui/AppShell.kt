@@ -19,16 +19,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.LocalFlorist
 import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Storefront
-import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Badge
@@ -63,43 +65,44 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.model.ApprovalStatus
-import com.example.data.model.UserRole
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.UiState
-import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.CartCheckoutScreen
 import com.example.ui.screens.OrdersScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.StorefrontScreen
 import com.example.ui.screens.VendorPortalScreen
 import com.example.ui.viewmodel.AyurbotViewModel
+import com.example.ui.viewmodel.MobileAppMode
 
-enum class AyurDest(
+private enum class AppNavDest(
     val route: String,
     val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    STORE("store", "Shop", Icons.Rounded.LocalFlorist, Icons.Outlined.LocalFlorist),
+    // Customer App Tabs
+    SHOP("shop", "Shop", Icons.Rounded.LocalFlorist, Icons.Outlined.LocalFlorist),
     CART("cart", "Cart", Icons.Rounded.ShoppingBag, Icons.Outlined.ShoppingBag),
-    ORDERS("orders", "Orders", Icons.Rounded.LocalShipping, Icons.Outlined.LocalShipping),
-    VENDOR("vendor", "Vendor", Icons.Rounded.Storefront, Icons.Outlined.Storefront),
-    ADMIN("admin", "Admin", Icons.Rounded.AdminPanelSettings, Icons.Outlined.AdminPanelSettings),
+    CUSTOMER_ORDERS("orders", "Orders", Icons.Rounded.LocalShipping, Icons.Outlined.LocalShipping),
+    // Vendor App Tabs
+    VENDOR_CLINIC("v_clinic", "Clinic", Icons.Rounded.Storefront, Icons.Outlined.Storefront),
+    VENDOR_MEDS("v_meds", "Meds", Icons.Rounded.Medication, Icons.Outlined.Medication),
+    VENDOR_ORDERS("v_orders", "Orders", Icons.Rounded.LocalShipping, Icons.Outlined.LocalShipping),
+    VENDOR_REVIEWS("v_reviews", "Reviews", Icons.Rounded.RateReview, Icons.Outlined.RateReview),
+    // Shared Account Tab
     PROFILE("profile", "Account", Icons.Rounded.Person, Icons.Outlined.Person)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AyurbotAppShell(
-    viewModel: AyurbotViewModel,
-    initialPortalRole: UserRole
-) {
+fun AyurbotAppShell(viewModel: AyurbotViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val appMode by viewModel.appMode.collectAsStateWithLifecycle()
     val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val profile = (profileState as? UiState.Success)?.data
     val approvedVendors by viewModel.approvedVendors.collectAsStateWithLifecycle()
@@ -112,11 +115,6 @@ fun AyurbotAppShell(
     val myVendors by viewModel.myVendors.collectAsStateWithLifecycle()
     val myMedicines by viewModel.myMedicines.collectAsStateWithLifecycle()
     val vendorOrders by viewModel.vendorOrders.collectAsStateWithLifecycle()
-    val adminVendors by viewModel.adminVendors.collectAsStateWithLifecycle()
-    val adminMedicines by viewModel.adminMedicines.collectAsStateWithLifecycle()
-    val adminOrders by viewModel.adminOrders.collectAsStateWithLifecycle()
-    val adminUsers by viewModel.adminUsers.collectAsStateWithLifecycle()
-    val adminGateways by viewModel.adminGateways.collectAsStateWithLifecycle()
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
@@ -125,27 +123,28 @@ fun AyurbotAppShell(
     val feedback by viewModel.feedback.collectAsStateWithLifecycle()
 
     val cartBadgeCount = (cartState as? UiState.Success)?.data?.sumOf { it.quantity.toInt() } ?: 0
-    val pendingAdminCount = if (viewModel.isAdminSession) {
-        val pv = (adminVendors as? UiState.Success)?.data?.count { it.approvalStatus == ApprovalStatus.PENDING.key } ?: 0
-        val pm = (adminMedicines as? UiState.Success)?.data?.count { it.approvalStatus == ApprovalStatus.PENDING.key } ?: 0
-        pv + pm
-    } else 0
+    val vendorOrderBadgeCount = (vendorOrders as? UiState.Success)?.data?.count {
+        it.orderStatus == "placed" || it.orderStatus == "confirmed"
+    } ?: 0
 
-    val destinations = remember(viewModel.isAdminSession) {
-        if (viewModel.isAdminSession) {
-            listOf(AyurDest.STORE, AyurDest.CART, AyurDest.VENDOR, AyurDest.ADMIN, AyurDest.PROFILE)
+    // Completely separate navigation shells for Customer App vs Vendor App — NO Admin mobile app!
+    val destinations = remember(appMode) {
+        if (appMode == MobileAppMode.CUSTOMER) {
+            listOf(AppNavDest.SHOP, AppNavDest.CART, AppNavDest.CUSTOMER_ORDERS, AppNavDest.PROFILE)
         } else {
-            listOf(AyurDest.STORE, AyurDest.CART, AyurDest.ORDERS, AyurDest.VENDOR, AyurDest.PROFILE)
+            listOf(
+                AppNavDest.VENDOR_CLINIC,
+                AppNavDest.VENDOR_MEDS,
+                AppNavDest.VENDOR_ORDERS,
+                AppNavDest.VENDOR_REVIEWS,
+                AppNavDest.PROFILE
+            )
         }
     }
 
-    var currentDest by remember {
+    var currentDest by remember(appMode) {
         mutableStateOf(
-            when {
-                initialPortalRole == UserRole.ADMIN && viewModel.isAdminSession -> AyurDest.ADMIN
-                initialPortalRole == UserRole.VENDOR -> AyurDest.VENDOR
-                else -> AyurDest.STORE
-            }
+            if (appMode == MobileAppMode.CUSTOMER) AppNavDest.SHOP else AppNavDest.VENDOR_CLINIC
         )
     }
 
@@ -156,9 +155,9 @@ fun AyurbotAppShell(
         }
     }
 
-    // Back handler returns secondary tabs to Storefront cleanly
-    BackHandler(enabled = currentDest != AyurDest.STORE) {
-        currentDest = AyurDest.STORE
+    val homeDest = destinations.first()
+    BackHandler(enabled = currentDest != homeDest) {
+        currentDest = homeDest
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -177,12 +176,12 @@ fun AyurbotAppShell(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = if (appMode == MobileAppMode.VENDOR) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        Icons.Rounded.LocalFlorist,
+                                        if (appMode == MobileAppMode.VENDOR) Icons.Rounded.Storefront else Icons.Rounded.LocalFlorist,
                                         contentDescription = null,
                                         tint = Color(0xFFF6E6C2),
                                         modifier = Modifier.size(16.dp)
@@ -192,12 +191,14 @@ fun AyurbotAppShell(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = when (currentDest) {
-                                    AyurDest.STORE -> "Ayurbot"
-                                    AyurDest.CART -> "Cart & Checkout"
-                                    AyurDest.ORDERS -> "My Orders"
-                                    AyurDest.VENDOR -> "Vendor Portal"
-                                    AyurDest.ADMIN -> "Admin Console"
-                                    AyurDest.PROFILE -> "Account"
+                                    AppNavDest.SHOP -> "Ayurbot"
+                                    AppNavDest.CART -> "Cart & Checkout"
+                                    AppNavDest.CUSTOMER_ORDERS -> "My Orders"
+                                    AppNavDest.VENDOR_CLINIC -> "Ayurbot Partner"
+                                    AppNavDest.VENDOR_MEDS -> "Partner Medicines"
+                                    AppNavDest.VENDOR_ORDERS -> "Incoming Orders"
+                                    AppNavDest.VENDOR_REVIEWS -> "Vaidhya Reviews"
+                                    AppNavDest.PROFILE -> if (appMode == MobileAppMode.VENDOR) "Partner Account" else "My Account"
                                 },
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = MaterialTheme.colorScheme.primary
@@ -222,7 +223,7 @@ fun AyurbotAppShell(
                                         dest = dest,
                                         selected = selected,
                                         cartCount = cartBadgeCount,
-                                        adminPending = pendingAdminCount
+                                        vendorOrderCount = vendorOrderBadgeCount
                                     )
                                 },
                                 label = { Text(dest.label, maxLines = 1) },
@@ -256,7 +257,7 @@ fun AyurbotAppShell(
                                         dest = dest,
                                         selected = selected,
                                         cartCount = cartBadgeCount,
-                                        adminPending = pendingAdminCount
+                                        vendorOrderCount = vendorOrderBadgeCount
                                     )
                                 },
                                 label = { Text(dest.label) },
@@ -280,25 +281,27 @@ fun AyurbotAppShell(
                             .fillMaxSize()
                     ) {
                         when (currentDest) {
-                            AyurDest.STORE -> StorefrontScreen(
+                            AppNavDest.SHOP -> StorefrontScreen(
                                 medicinesState = approvedMedicines,
                                 vendorsState = approvedVendors,
                                 medicineReviewsState = medicineReviews,
                                 vendorReviewsState = vendorReviews,
+                                deliveryCity = profile?.city.orEmpty(),
                                 searchQuery = searchQuery,
                                 selectedCategory = selectedCategory,
                                 selectedDosha = selectedDosha,
-                                isAdminSession = viewModel.isAdminSession,
                                 onSearchChange = viewModel::setSearchQuery,
                                 onCategoryChange = viewModel::setCategoryFilter,
                                 onDoshaChange = viewModel::setDoshaFilter,
                                 onAddToCart = { viewModel.addToCart(it) },
-                                onSubmitReview = viewModel::submitReview,
-                                onSeedCatalog = viewModel::seedStarterCatalog,
-                                onOpenAdmin = { currentDest = AyurDest.ADMIN }
+                                onBuyNow = { med ->
+                                    viewModel.addToCart(med)
+                                    currentDest = AppNavDest.CART
+                                },
+                                onSubmitReview = viewModel::submitReview
                             )
 
-                            AyurDest.CART -> CartCheckoutScreen(
+                            AppNavDest.CART -> CartCheckoutScreen(
                                 cartState = cartState,
                                 gatewaysState = enabledGateways,
                                 profile = profile,
@@ -307,52 +310,49 @@ fun AyurbotAppShell(
                                 onUpdateQty = viewModel::updateCartQty,
                                 onPlaceOrder = { items, gw, name, addr, phone ->
                                     viewModel.placeOrder(items, gw, name, addr, phone) {
-                                        currentDest = if (viewModel.isAdminSession) AyurDest.ADMIN else AyurDest.ORDERS
+                                        currentDest = AppNavDest.CUSTOMER_ORDERS
                                     }
                                 },
-                                onBrowseStore = { currentDest = AyurDest.STORE }
+                                onBrowseStore = { currentDest = AppNavDest.SHOP }
                             )
 
-                            AyurDest.ORDERS -> OrdersScreen(
+                            AppNavDest.CUSTOMER_ORDERS -> OrdersScreen(
                                 ordersState = customerOrders,
                                 onCancelOrder = viewModel::cancelOrder,
                                 onSubmitReview = viewModel::submitReview,
-                                onBrowseStore = { currentDest = AyurDest.STORE }
+                                onBrowseStore = { currentDest = AppNavDest.SHOP }
                             )
 
-                            AyurDest.VENDOR -> VendorPortalScreen(
-                                myVendorsState = myVendors,
-                                myMedicinesState = myMedicines,
-                                vendorOrdersState = vendorOrders,
-                                vendorReviewsState = vendorReviews,
-                                onRegisterVendor = viewModel::registerVendor,
-                                onSaveMedicine = viewModel::saveMedicine,
-                                onDeleteMedicine = viewModel::deleteMedicine,
-                                onAdvanceOrderStatus = { id, status, note ->
-                                    viewModel.advanceOrderStatus(id, status, note)
+                            AppNavDest.VENDOR_CLINIC,
+                            AppNavDest.VENDOR_MEDS,
+                            AppNavDest.VENDOR_ORDERS,
+                            AppNavDest.VENDOR_REVIEWS -> {
+                                val vendorTab = when (currentDest) {
+                                    AppNavDest.VENDOR_CLINIC -> 0
+                                    AppNavDest.VENDOR_MEDS -> 1
+                                    AppNavDest.VENDOR_ORDERS -> 2
+                                    else -> 3
                                 }
-                            )
+                                VendorPortalScreen(
+                                    myVendorsState = myVendors,
+                                    myMedicinesState = myMedicines,
+                                    vendorOrdersState = vendorOrders,
+                                    vendorReviewsState = vendorReviews,
+                                    onRegisterVendor = viewModel::registerVendor,
+                                    onSaveMedicine = viewModel::saveMedicine,
+                                    onDeleteMedicine = viewModel::deleteMedicine,
+                                    onAdvanceOrderStatus = { id, status, note ->
+                                        viewModel.advanceOrderStatus(id, status, note)
+                                    },
+                                    externalTab = vendorTab
+                                )
+                            }
 
-                            AyurDest.ADMIN -> AdminDashboardScreen(
-                                isAdminSession = viewModel.isAdminSession,
-                                vendorsState = adminVendors,
-                                medicinesState = adminMedicines,
-                                ordersState = adminOrders,
-                                usersState = adminUsers,
-                                gatewaysState = adminGateways,
-                                onModerateVendor = viewModel::moderateVendor,
-                                onModerateMedicine = viewModel::moderateMedicine,
-                                onUpdateUserStatus = viewModel::updateUserStatus,
-                                onSaveGateway = viewModel::saveGateway,
-                                onToggleGateway = viewModel::toggleGateway,
-                                onDeleteGateway = viewModel::deleteGateway,
-                                onSeedStarterCatalog = viewModel::seedStarterCatalog
-                            )
-
-                            AyurDest.PROFILE -> ProfileScreen(
+                            AppNavDest.PROFILE -> ProfileScreen(
                                 profile = profile,
-                                isAdminSession = viewModel.isAdminSession,
+                                appMode = appMode,
                                 isBusy = isBusy,
+                                onSwitchAppMode = viewModel::switchAppMode,
                                 onSaveProfile = viewModel::updateProfile,
                                 onSignOut = {
                                     signOutUser(credentialManager, scope)
@@ -368,14 +368,14 @@ fun AyurbotAppShell(
 
 @Composable
 private fun NavDestIcon(
-    dest: AyurDest,
+    dest: AppNavDest,
     selected: Boolean,
     cartCount: Int,
-    adminPending: Int
+    vendorOrderCount: Int
 ) {
     val badgeValue = when (dest) {
-        AyurDest.CART -> cartCount
-        AyurDest.ADMIN -> adminPending
+        AppNavDest.CART -> cartCount
+        AppNavDest.VENDOR_ORDERS -> vendorOrderCount
         else -> 0
     }
     if (badgeValue > 0) {

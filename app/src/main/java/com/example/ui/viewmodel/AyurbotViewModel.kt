@@ -3,7 +3,6 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.model.ApprovalStatus
 import com.example.data.model.CartItem
 import com.example.data.model.DoshaType
 import com.example.data.model.Medicine
@@ -28,14 +27,23 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+enum class MobileAppMode(val key: String, val appTitle: String, val label: String) {
+    CUSTOMER("customer", "Ayurbot", "Customer App"),
+    VENDOR("vendor", "Ayurbot Partner", "Vendor App")
+}
+
 class AyurbotViewModel(
     private val repository: AyurbotRepository,
     val currentUserId: String,
-    private val preferredRole: UserRole
+    initialRole: UserRole
 ) : ViewModel() {
 
-    val isAdminSession: Boolean = repository.isCurrentUserBootstrappedAdmin()
     val paymentRegistry = repository.paymentRegistry
+
+    private val _appMode = MutableStateFlow(
+        if (initialRole == UserRole.VENDOR) MobileAppMode.VENDOR else MobileAppMode.CUSTOMER
+    )
+    val appMode: StateFlow<MobileAppMode> = _appMode.asStateFlow()
 
     private val _feedback = MutableStateFlow<String?>(null)
     val feedback: StateFlow<String?> = _feedback.asStateFlow()
@@ -52,7 +60,6 @@ class AyurbotViewModel(
     private val _selectedDosha = MutableStateFlow("all")
     val selectedDosha: StateFlow<String> = _selectedDosha.asStateFlow()
 
-    // Helper: Two-tier Flow error unwrapping protecting Compose from CancellationException crashes
     private fun <T> Flow<T>.toUiStateFlow(tag: String): StateFlow<UiState<T>> =
         map<T, UiState<T>> { UiState.Success(it) }
             .catch { error ->
@@ -73,7 +80,7 @@ class AyurbotViewModel(
     val userProfile: StateFlow<UiState<UserProfile?>> =
         repository.observeUserProfile(currentUserId).toUiStateFlow("profile")
 
-    // Storefront streams (ONLY approved vendors & approved medicines!)
+    // === Customer App Streams (ONLY approved vendors & approved medicines!) ===
     val approvedVendors: StateFlow<UiState<List<Vendor>>> =
         repository.observeApprovedVendors(currentUserId).toUiStateFlow("approved_vendors")
 
@@ -89,14 +96,13 @@ class AyurbotViewModel(
     val vendorReviews: StateFlow<UiState<List<Review>>> =
         repository.observeReviewsByType(currentUserId, "vendor").toUiStateFlow("vendor_reviews")
 
-    // Customer cart & live orders
     val cartItems: StateFlow<UiState<List<CartItem>>> =
         repository.observeCart(currentUserId).toUiStateFlow("cart")
 
     val customerOrders: StateFlow<UiState<List<OrderRecord>>> =
         repository.observeCustomerOrders(currentUserId).toUiStateFlow("customer_orders")
 
-    // Vendor portal streams (own vendors, own medicines, incoming vendor orders)
+    // === Vendor App Streams ===
     val myVendors: StateFlow<UiState<List<Vendor>>> =
         repository.observeMyVendors(currentUserId).toUiStateFlow("my_vendors")
 
@@ -106,36 +112,21 @@ class AyurbotViewModel(
     val vendorOrders: StateFlow<UiState<List<OrderRecord>>> =
         repository.observeVendorOrders(currentUserId).toUiStateFlow("vendor_orders")
 
-    // Admin streams (attached only when user is authenticated admin!)
-    val adminVendors: StateFlow<UiState<List<Vendor>>> =
-        if (isAdminSession) repository.observeAllVendorsAdmin(currentUserId).toUiStateFlow("admin_vendors")
-        else MutableStateFlow(UiState.Success(emptyList()))
-
-    val adminMedicines: StateFlow<UiState<List<Medicine>>> =
-        if (isAdminSession) repository.observeAllMedicinesAdmin(currentUserId).toUiStateFlow("admin_medicines")
-        else MutableStateFlow(UiState.Success(emptyList()))
-
-    val adminOrders: StateFlow<UiState<List<OrderRecord>>> =
-        if (isAdminSession) repository.observeAllOrdersAdmin(currentUserId).toUiStateFlow("admin_orders")
-        else MutableStateFlow(UiState.Success(emptyList()))
-
-    val adminUsers: StateFlow<UiState<List<UserProfile>>> =
-        if (isAdminSession) repository.observeAllUsersAdmin(currentUserId).toUiStateFlow("admin_users")
-        else MutableStateFlow(UiState.Success(emptyList()))
-
-    val adminGateways: StateFlow<UiState<List<PaymentGateway>>> =
-        if (isAdminSession) repository.observeAllGatewaysAdmin(currentUserId).toUiStateFlow("admin_gateways")
-        else MutableStateFlow(UiState.Success(emptyList()))
-
     init {
         viewModelScope.launch {
+            val safeRole = if (initialRole == UserRole.VENDOR) UserRole.VENDOR else UserRole.CUSTOMER
             repository.ensureUserProfile(
-                displayNameFallback = if (isAdminSession) "Ayurbot Admin" else "Ayurbot Member",
-                preferredRole = preferredRole
+                displayNameFallback = "Ayurbot Member",
+                preferredRole = safeRole
             ).onFailure {
                 _feedback.value = it.localizedMessage ?: "Could not initialize account profile."
             }
         }
+    }
+
+    fun switchAppMode(mode: MobileAppMode) {
+        _appMode.value = mode
+        _feedback.value = "Switched to ${mode.label}"
     }
 
     fun clearFeedback() {
@@ -167,21 +158,41 @@ class AyurbotViewModel(
         }
     }
 
-    // === Profile ===
+    // === Account Profile ===
     fun updateProfile(
         displayName: String,
         phone: String,
         address: String,
         city: String,
         doshaProfile: DoshaType,
-        role: UserRole? = null
+        role: UserRole
     ) = runAction("Profile updated.") {
         repository.updateUserProfile(displayName, phone, address, city, doshaProfile, role)
     }
 
-    // === Cart & Checkout ===
+    // === Customer Cart & Orders ===
     fun addToCart(medicine: Medicine, qty: Int = 1) = runAction("Added ${medicine.name} to cart.") {
         repository.addToCart(medicine, qty)
+    }
+
+    fun importGuestCart(items: List<CartItem>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            items.forEach { item ->
+                val med = Medicine(
+                    id = item.medicineId,
+                    vendorId = item.vendorId,
+                    vendorOwnerUid = item.vendorOwnerUid,
+                    vendorName = item.vendorName,
+                    name = item.medicineName,
+                    priceInr = item.unitPriceInr,
+                    unitLabel = item.unitLabel,
+                    imageKey = item.imageKey
+                )
+                repository.addToCart(med, item.quantity.toInt().coerceAtLeast(1))
+            }
+            _feedback.value = "Synced ${items.size} item(s) from your guest cart."
+        }
     }
 
     fun updateCartQty(medicineId: String, newQty: Int) {
@@ -232,7 +243,7 @@ class AyurbotViewModel(
         }
     }
 
-    // === Vendor Portal ===
+    // === Vendor App Actions ===
     fun registerVendor(
         name: String,
         vendorType: String,
@@ -241,7 +252,7 @@ class AyurbotViewModel(
         licenseNumber: String,
         bio: String,
         imageKey: String
-    ) = runAction("Vendor application submitted — awaiting admin approval.") {
+    ) = runAction("Vendor profile submitted — awaiting Admin Web approval.") {
         repository.registerVendor(name, vendorType, specialty, region, licenseNumber, bio, imageKey)
     }
 
@@ -249,19 +260,24 @@ class AyurbotViewModel(
         vendor: Vendor,
         existingMedicineId: String?,
         name: String,
+        brandName: String,
         category: String,
         doshaSuitability: String,
         description: String,
+        symptoms: String,
+        diseases: String,
+        usageInstructions: String,
         ingredients: String,
         dosage: String,
         priceInr: Double,
         stockQty: Long,
         unitLabel: String,
         imageKey: String
-    ) = runAction("Medicine saved in Pending queue until admin approves.") {
+    ) = runAction("Medicine saved as Pending until approved on Admin Web Dashboard.") {
         repository.saveVendorMedicine(
-            vendor, existingMedicineId, name, category, doshaSuitability,
-            description, ingredients, dosage, priceInr, stockQty, unitLabel, imageKey
+            vendor, existingMedicineId, name, brandName, category, doshaSuitability,
+            description, symptoms, diseases, usageInstructions, ingredients, dosage,
+            priceInr, stockQty, unitLabel, imageKey
         )
     }
 
@@ -273,52 +289,4 @@ class AyurbotViewModel(
         runAction("Order updated to ${newStatus.label}.") {
             repository.updateOrderTracking(orderId, newStatus, note, paymentStatus)
         }
-
-    // === Admin Moderation & Config ===
-    fun moderateVendor(vendorId: String, status: ApprovalStatus) =
-        runAction("Vendor marked ${status.label}. Related medicines updated.") {
-            repository.moderateVendor(vendorId, status)
-        }
-
-    fun moderateMedicine(medicineId: String, status: ApprovalStatus, vendorStatus: ApprovalStatus? = null) =
-        runAction("Medicine marked ${status.label}.") {
-            repository.moderateMedicine(medicineId, status, vendorStatus)
-        }
-
-    fun updateUserStatus(targetUserId: String, newStatus: String) =
-        runAction("User status updated to $newStatus.") {
-            repository.updateUserAccountStatus(targetUserId, newStatus)
-        }
-
-    fun saveGateway(
-        existingId: String?,
-        code: String,
-        displayName: String,
-        providerType: String,
-        enabled: Boolean,
-        mode: String,
-        merchantKeyHint: String,
-        feePercent: Double,
-        instructions: String,
-        sortOrder: Long
-    ) = runAction("Payment gateway configuration saved.") {
-        repository.savePaymentGateway(
-            existingId, code, displayName, providerType, enabled, mode,
-            merchantKeyHint, feePercent, instructions, sortOrder
-        )
-    }
-
-    fun toggleGateway(gatewayId: String, enabled: Boolean) =
-        runAction(if (enabled) "Gateway enabled for checkout." else "Gateway disabled.") {
-            repository.togglePaymentGateway(gatewayId, enabled)
-        }
-
-    fun deleteGateway(gatewayId: String) =
-        runAction("Payment gateway removed.") {
-            repository.deletePaymentGateway(gatewayId)
-        }
-
-    fun seedStarterCatalog() = runAction("Starter Ayurvedic catalog, vendors, and payment gateways loaded.") {
-        repository.seedStarterMarketplace()
-    }
 }

@@ -54,7 +54,7 @@ class AyurbotRepository(
     }
 
     private fun <T> Flow<T>.logFirestoreErrors(
-        uid: String,
+        uid: String?,
         op: OperationType,
         path: String
     ): Flow<T> = catch { error ->
@@ -63,7 +63,7 @@ class AyurbotRepository(
             .firstOrNull()
         if (firestoreError == null && error is CancellationException) throw error
         val exceptionToLog = firestoreError ?: (error as? Exception)
-        if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+        if (exceptionToLog != null && (uid == null || auth.currentUser?.uid == uid)) {
             handleFirestoreError(exceptionToLog, op, path)
         }
         throw error
@@ -172,10 +172,10 @@ class AyurbotRepository(
     }
 
     // =========================================================================
-    // Storefront Observers (ONLY Approved Vendors & Approved Medicines!)
+    // Storefront Observers (Publicly Readable — ONLY Approved Listings!)
     // =========================================================================
 
-    fun observeApprovedVendors(userId: String): Flow<List<Vendor>> = flow {
+    fun observeApprovedVendors(userId: String? = null): Flow<List<Vendor>> = flow {
         emitAll(
             db.collection("vendors")
                 .whereEqualTo("approvalStatus", ApprovalStatus.APPROVED.key)
@@ -185,7 +185,7 @@ class AyurbotRepository(
         )
     }
 
-    fun observeApprovedMedicines(userId: String): Flow<List<Medicine>> = flow {
+    fun observeApprovedMedicines(userId: String? = null): Flow<List<Medicine>> = flow {
         emitAll(
             db.collection("medicines")
                 .whereEqualTo("approvalStatus", ApprovalStatus.APPROVED.key)
@@ -209,7 +209,7 @@ class AyurbotRepository(
         )
     }
 
-    fun observeReviewsByType(userId: String, targetType: String): Flow<List<Review>> = flow {
+    fun observeReviewsByType(userId: String? = null, targetType: String): Flow<List<Review>> = flow {
         emitAll(
             db.collection("reviews")
                 .whereEqualTo("targetType", targetType)
@@ -513,9 +513,13 @@ class AyurbotRepository(
         vendor: Vendor,
         existingMedicineId: String?,
         name: String,
+        brandName: String,
         category: String,
         doshaSuitability: String,
         description: String,
+        symptoms: String,
+        diseases: String,
+        usageInstructions: String,
         ingredients: String,
         dosage: String,
         priceInr: Double,
@@ -542,9 +546,13 @@ class AyurbotRepository(
                     "vendorName" to vendor.name.take(100),
                     "vendorType" to vendor.vendorType,
                     "name" to name.trim().take(100),
+                    "brandName" to brandName.trim().take(100).ifBlank { null },
                     "category" to category,
                     "doshaSuitability" to doshaSuitability,
                     "description" to description.trim().take(600),
+                    "symptoms" to symptoms.trim().take(400).ifBlank { null },
+                    "diseases" to diseases.trim().take(400).ifBlank { null },
+                    "usageInstructions" to usageInstructions.trim().take(400).ifBlank { null },
                     "ingredients" to ingredients.trim().take(300).ifBlank { null },
                     "dosage" to dosage.trim().take(200).ifBlank { null },
                     "priceInr" to priceInr,
@@ -572,6 +580,10 @@ class AyurbotRepository(
                     "approvalStatus" to ApprovalStatus.PENDING.key,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
+                updates["brandName"] = brandName.trim().take(100)
+                updates["symptoms"] = symptoms.trim().take(400)
+                updates["diseases"] = diseases.trim().take(400)
+                updates["usageInstructions"] = usageInstructions.trim().take(400)
                 if (ingredients.isNotBlank()) updates["ingredients"] = ingredients.trim().take(300)
                 if (dosage.isNotBlank()) updates["dosage"] = dosage.trim().take(200)
                 docRef.update(updates).await()
@@ -925,9 +937,13 @@ class AyurbotRepository(
                     "vendorName" to "Devbhoomi Herbals Co-op",
                     "vendorType" to "organization",
                     "name" to "Ashwagandha Rasayana",
+                    "brandName" to "Devbhoomi Pure",
                     "category" to "rasayana",
                     "doshaSuitability" to "vata",
                     "description" to "Single-origin Nagori Ashwagandha root blended with organic jaggery and warming spices for calm vitality and restorative sleep.",
+                    "symptoms" to "stress, anxiety, fatigue, sleeplessness, low energy, weakness",
+                    "diseases" to "insomnia, chronic stress, adrenal fatigue, mild anxiety",
+                    "usageInstructions" to "Used for stress relief, deeper sleep quality, stamina recovery, and calming aggravated Vata.",
                     "ingredients" to "Withania somnifera root, Amla, Cardamom, Black Pepper",
                     "dosage" to "1 tsp with warm milk before bedtime",
                     "priceInr" to 540.0,
@@ -945,9 +961,13 @@ class AyurbotRepository(
                     "vendorName" to "Vaidhya Madhavan Nair",
                     "vendorType" to "vaidhya",
                     "name" to "Kumkumadi Taila Elixir",
+                    "brandName" to "Nair Classical",
                     "category" to "taila",
                     "doshaSuitability" to "pitta",
                     "description" to "Slow-infused Kashmiri saffron, red sandalwood, and vetiver facial oil crafted in traditional bronze vessels.",
+                    "symptoms" to "dull skin, dark spots, pigmentation, uneven tone, dryness",
+                    "diseases" to "hyperpigmentation, blemishes, dry skin, premature aging",
+                    "usageInstructions" to "Nightly facial oil used for glowing skin, reducing dark spots, and soothing redness.",
                     "ingredients" to "Crocus sativus, Santalum album, Manjistha, Sesame Oil",
                     "dosage" to "2–3 drops gently massaged at dusk",
                     "priceInr" to 1290.0,
@@ -965,9 +985,13 @@ class AyurbotRepository(
                     "vendorName" to "Devbhoomi Herbals Co-op",
                     "vendorType" to "organization",
                     "name" to "Organic Triphala Churna",
+                    "brandName" to "Devbhoomi Pure",
                     "category" to "churna",
                     "doshaSuitability" to "tridosha",
                     "description" to "Balanced equal-ratio blend of sun-dried Amalaki, Bibhitaki, and Haritaki supporting gentle digestion and clarity.",
+                    "symptoms" to "constipation, bloating, acidity, gas, sluggish digestion, eye strain",
+                    "diseases" to "chronic constipation, indigestion, acidity, irritable bowel",
+                    "usageInstructions" to "Daily herbal powder used for bowel cleansing, gentle digestion relief, and gut balance.",
                     "ingredients" to "Amalaki, Bibhitaki, Haritaki",
                     "dosage" to "1/2 tsp in warm water at night",
                     "priceInr" to 285.0,
@@ -985,9 +1009,13 @@ class AyurbotRepository(
                     "vendorName" to "Vaidhya Madhavan Nair",
                     "vendorType" to "vaidhya",
                     "name" to "Brahmi Shankhapushpi Tonic",
+                    "brandName" to "Nair Classical",
                     "category" to "asava",
                     "doshaSuitability" to "pitta",
                     "description" to "Cooling herbal liquid tonic formulated to support memory retention, mindful focus, and mental serenity.",
+                    "symptoms" to "poor memory, lack of focus, brain fog, headache, mental fatigue",
+                    "diseases" to "migraine, mental stress, cognitive fatigue, insomnia",
+                    "usageInstructions" to "Taken twice daily to calm the mind, sharpen memory, and relieve study or work stress.",
                     "ingredients" to "Bacopa monnieri, Shankhapushpi, Tulsi, Licorice",
                     "dosage" to "15ml diluted with warm water twice daily",
                     "priceInr" to 460.0,
@@ -1005,9 +1033,13 @@ class AyurbotRepository(
                     "vendorName" to "Vaidhya Madhavan Nair",
                     "vendorType" to "vaidhya",
                     "name" to "Tulsi Giloy Seasonal Kwatha",
+                    "brandName" to "Nair Classical",
                     "category" to "kwatha",
                     "doshaSuitability" to "kapha",
                     "description" to "Newly submitted seasonal immunity decoction pending admin quality verification before going live.",
+                    "symptoms" to "cough, cold, fever, sore throat, congestion, low immunity",
+                    "diseases" to "seasonal flu, viral fever, bronchitis, allergic cold",
+                    "usageInstructions" to "Warm decoction used to boost immunity and ease seasonal cough and congestion.",
                     "ingredients" to "Guduchi stem, Rama Tulsi, Dry Ginger, Mulethi",
                     "dosage" to "10ml with warm water each morning",
                     "priceInr" to 390.0,
@@ -1025,9 +1057,13 @@ class AyurbotRepository(
                     "vendorName" to "Suryavanshi Rasashala",
                     "vendorType" to "manufacturer",
                     "name" to "Kanchanara Guggulu Vati",
+                    "brandName" to "Suryavanshi",
                     "category" to "vati",
                     "doshaSuitability" to "kapha",
                     "description" to "Classical tablet preparation from a pending manufacturer awaiting both vendor and medicine approval.",
+                    "symptoms" to "swelling, neck stiffness, sluggish metabolism, weight gain",
+                    "diseases" to "thyroid imbalance, goiter, lipoma, lymphatic congestion",
+                    "usageInstructions" to "Taken after meals with lukewarm water to support thyroid and lymphatic health.",
                     "ingredients" to "Bauhinia variegata, Purified Guggulu, Trikatu",
                     "dosage" to "2 tablets after meals with lukewarm water",
                     "priceInr" to 340.0,

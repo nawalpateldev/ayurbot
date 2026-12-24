@@ -82,14 +82,17 @@ fun VendorPortalScreen(
         region: String, licenseNumber: String, bio: String, imageKey: String
     ) -> Unit,
     onSaveMedicine: (
-        vendor: Vendor, existingId: String?, name: String, category: String,
-        dosha: String, desc: String, ingredients: String, dosage: String,
+        vendor: Vendor, existingId: String?, name: String, brandName: String,
+        category: String, dosha: String, desc: String, symptoms: String,
+        diseases: String, usageInstructions: String, ingredients: String, dosage: String,
         priceInr: Double, stockQty: Long, unitLabel: String, imageKey: String
     ) -> Unit,
     onDeleteMedicine: (String) -> Unit,
-    onAdvanceOrderStatus: (orderId: String, newStatus: OrderStatus, note: String) -> Unit
+    onAdvanceOrderStatus: (orderId: String, newStatus: OrderStatus, note: String) -> Unit,
+    externalTab: Int? = null
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var internalTab by remember { mutableIntStateOf(0) }
+    val selectedTab = externalTab ?: internalTab
     var showRegisterDialog by remember { mutableStateOf(false) }
     var editingMedicine by remember { mutableStateOf<Medicine?>(null) }
     var showAddMedicineDialog by remember { mutableStateOf(false) }
@@ -104,19 +107,21 @@ fun VendorPortalScreen(
         .filter { it.targetId in myVendorIds }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ScrollableTabRow(
-            selectedTabIndex = selectedTab,
-            edgePadding = 16.dp,
-            containerColor = MaterialTheme.colorScheme.background
-        ) {
-            listOf("Clinic / Store", "Medicines (${medicines.size})", "Orders (${orders.size})", "Reviews (${myReviews.size})")
-                .forEachIndexed { idx, label ->
-                    Tab(
-                        selected = selectedTab == idx,
-                        onClick = { selectedTab = idx },
-                        text = { Text(label) }
-                    )
-                }
+        if (externalTab == null) {
+            ScrollableTabRow(
+                selectedTabIndex = selectedTab,
+                edgePadding = 16.dp,
+                containerColor = MaterialTheme.colorScheme.background
+            ) {
+                listOf("Clinic / Store", "Medicines (${medicines.size})", "Orders (${orders.size})", "Reviews (${myReviews.size})")
+                    .forEachIndexed { idx, label ->
+                        Tab(
+                            selected = selectedTab == idx,
+                            onClick = { internalTab = idx },
+                            text = { Text(label) }
+                        )
+                    }
+            }
         }
 
         when (selectedTab) {
@@ -424,10 +429,10 @@ fun VendorPortalScreen(
         MedicineEditorDialog(
             existing = editingMedicine,
             onDismiss = { showAddMedicineDialog = false },
-            onSubmit = { name, cat, dosha, desc, ing, dose, price, stock, unit, img ->
+            onSubmit = { name, brand, cat, dosha, desc, symptoms, diseases, usage, ing, dose, price, stock, unit, img ->
                 onSaveMedicine(
-                    primaryVendor, editingMedicine?.id, name, cat, dosha,
-                    desc, ing, dose, price, stock, unit, img
+                    primaryVendor, editingMedicine?.id, name, brand, cat, dosha,
+                    desc, symptoms, diseases, usage, ing, dose, price, stock, unit, img
                 )
                 showAddMedicineDialog = false
             }
@@ -508,12 +513,21 @@ private fun RegisterVendorDialog(
 private fun MedicineEditorDialog(
     existing: Medicine?,
     onDismiss: () -> Unit,
-    onSubmit: (String, String, String, String, String, String, Double, Long, String, String) -> Unit
+    onSubmit: (
+        name: String, brandName: String, category: String, dosha: String,
+        desc: String, symptoms: String, diseases: String, usageInstructions: String,
+        ingredients: String, dosage: String, priceInr: Double, stockQty: Long,
+        unitLabel: String, imageKey: String
+    ) -> Unit
 ) {
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    var brandName by remember { mutableStateOf(existing?.brandName.orEmpty()) }
     var category by remember { mutableStateOf(existing?.category ?: MedicineCategory.CHURNA.key) }
     var dosha by remember { mutableStateOf(existing?.doshaSuitability ?: DoshaType.TRIDOSHA.key) }
     var description by remember { mutableStateOf(existing?.description.orEmpty()) }
+    var symptoms by remember { mutableStateOf(existing?.symptoms.orEmpty()) }
+    var diseases by remember { mutableStateOf(existing?.diseases.orEmpty()) }
+    var usageInstructions by remember { mutableStateOf(existing?.usageInstructions.orEmpty()) }
     var ingredients by remember { mutableStateOf(existing?.ingredients.orEmpty()) }
     var dosage by remember { mutableStateOf(existing?.dosage.orEmpty()) }
     var priceText by remember { mutableStateOf(existing?.priceInr?.toString().orEmpty()) }
@@ -531,11 +545,12 @@ private fun MedicineEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    "Note: All new or updated medicines go to the Pending moderation queue until approved by Admin.",
+                    "Note: All new or updated medicines go to the Pending moderation queue until approved by Admin. Add symptoms, diseases, and uses so shoppers can find this medicine accurately.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.secondary
                 )
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Medicine Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = brandName, onValueChange = { brandName = it }, label = { Text("Brand / Manufacturer Name") }, placeholder = { Text("e.g. Kottakkal, Devbhoomi Pure") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(MedicineCategory.entries) { cat ->
                         FilterChip(selected = category == cat.key, onClick = { category = cat.key }, label = { Text(cat.label) })
@@ -570,6 +585,30 @@ private fun MedicineEditorDialog(
                     FilterChip(selected = imageKey == "tonic", onClick = { imageKey = "tonic" }, label = { Text("Elixir Bottle") })
                 }
                 OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = symptoms,
+                    onValueChange = { symptoms = it },
+                    label = { Text("Symptoms / Relief (comma-separated)") },
+                    placeholder = { Text("e.g. acidity, bloating, stress, cough") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = diseases,
+                    onValueChange = { diseases = it },
+                    label = { Text("Diseases / Conditions (comma-separated)") },
+                    placeholder = { Text("e.g. insomnia, constipation, migraine") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = usageInstructions,
+                    onValueChange = { usageInstructions = it },
+                    label = { Text("Uses / Therapeutic Benefits") },
+                    placeholder = { Text("Describe when and what this medicine is used for") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(value = ingredients, onValueChange = { ingredients = it }, label = { Text("Key Ingredients") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = dosage, onValueChange = { dosage = it }, label = { Text("Suggested Dosage") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -584,7 +623,11 @@ private fun MedicineEditorDialog(
                     description.trim().length < 5 -> error = "Description must be at least 5 characters."
                     price == null || price <= 0 -> error = "Enter a valid price."
                     stock == null || stock < 0 -> error = "Enter a valid stock count."
-                    else -> onSubmit(name, category, dosha, description, ingredients, dosage, price, stock, unitLabel, imageKey)
+                    else -> onSubmit(
+                        name, brandName, category, dosha, description,
+                        symptoms, diseases, usageInstructions,
+                        ingredients, dosage, price, stock, unitLabel, imageKey
+                    )
                 }
             }) { Text("Submit for Review") }
         },

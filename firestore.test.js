@@ -46,16 +46,115 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated users cannot read or write any collection", async () => {
+test("Unauthenticated guests can browse approved catalog & reviews only; PII/orders/writes denied", async () => {
   const unauth = testEnv.unauthenticatedContext().firestore();
-  await assertFails(
+  const ts = nowMinus(5000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("vendors").doc("v_approved").set({
+      ownerUserId: VENDOR_UID,
+      name: "Vaidhya Approved",
+      vendorType: "vaidhya",
+      specialty: "Rasayana",
+      region: "Kerala",
+      licenseNumber: "AYUSH-1",
+      imageKey: "clinic",
+      approvalStatus: "approved",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("vendors").doc("v_pending").set({
+      ownerUserId: VENDOR_UID,
+      name: "Vaidhya Pending",
+      vendorType: "vaidhya",
+      specialty: "Rasayana",
+      region: "Kerala",
+      licenseNumber: "AYUSH-2",
+      imageKey: "clinic",
+      approvalStatus: "pending",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("medicines").doc("m_approved").set({
+      vendorId: "v_approved",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya Approved",
+      vendorType: "vaidhya",
+      name: "Triphala Churna",
+      category: "churna",
+      doshaSuitability: "tridosha",
+      description: "Digestive herbal blend.",
+      priceInr: 290,
+      stockQty: 20,
+      unitLabel: "100g",
+      imageKey: "churna",
+      approvalStatus: "approved",
+      vendorApprovalStatus: "approved",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("medicines").doc("m_pending").set({
+      vendorId: "v_approved",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya Approved",
+      vendorType: "vaidhya",
+      name: "Pending Tonic",
+      category: "asava",
+      doshaSuitability: "pitta",
+      description: "Not yet moderated.",
+      priceInr: 400,
+      stockQty: 5,
+      unitLabel: "200ml",
+      imageKey: "tonic",
+      approvalStatus: "pending",
+      vendorApprovalStatus: "approved",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  // Public browsing allowed strictly for approved listings & public reviews
+  await assertSucceeds(
     unauth.collection("medicines").where("approvalStatus", "==", "approved").where("vendorApprovalStatus", "==", "approved").get()
   );
-  await assertFails(
+  await assertSucceeds(
     unauth.collection("vendors").where("approvalStatus", "==", "approved").get()
   );
+  await assertSucceeds(
+    unauth.collection("reviews").where("targetType", "==", "medicine").get()
+  );
+
+  // Unapproved items, unfiltered lists, PII, gateways, and writes remain strictly denied
+  await assertFails(unauth.collection("medicines").doc("m_pending").get());
+  await assertFails(unauth.collection("vendors").doc("v_pending").get());
+  await assertFails(unauth.collection("medicines").get());
   await assertFails(unauth.collection("users").doc(CUSTOMER_UID).get());
-  await assertFails(unauth.collection("payment_gateways").get());
+  await assertFails(unauth.collection("orders").where("customerUserId", "==", CUSTOMER_UID).get());
+  await assertFails(unauth.collection("payment_gateways").where("enabled", "==", true).get());
+  await assertFails(
+    unauth.collection("orders").doc("ord_guest").set({
+      customerUserId: CUSTOMER_UID,
+      customerName: "Guest",
+      shippingAddress: "123 Lane",
+      vendorId: "v_approved",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya Approved",
+      medicineId: "m_approved",
+      medicineName: "Triphala Churna",
+      quantity: 1,
+      unitPriceInr: 290,
+      gatewayFeeInr: 0,
+      totalInr: 290,
+      paymentGatewayCode: "cod",
+      paymentGatewayName: "COD",
+      paymentStatus: "cod_due",
+      paymentReference: "PAY-1",
+      orderStatus: "placed",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
 });
 
 test("User profile isolation and prevention of admin role escalation", async () => {
@@ -174,7 +273,7 @@ test("Vendor approval and medicine visibility workflow", async () => {
   // Customer cannot read pending vendor
   await assertFails(customerDb.collection("vendors").doc("vendor_1").get());
 
-  // Vendor adds pending medicine
+  // Vendor adds pending medicine with searchable brand, symptoms, diseases, and usage
   await assertSucceeds(
     vendorDb.collection("medicines").doc("med_1").set({
       vendorId: "vendor_1",
@@ -182,9 +281,13 @@ test("Vendor approval and medicine visibility workflow", async () => {
       vendorName: "Vaidhya Charaka Heritage",
       vendorType: "vaidhya",
       name: "Ashwagandha Rasayana",
+      brandName: "Charaka Pure",
       category: "rasayana",
       doshaSuitability: "vata",
       description: "Traditional adaptogenic rejuvenative root formulation.",
+      symptoms: "stress, anxiety, insomnia, fatigue",
+      diseases: "chronic stress, insomnia",
+      usageInstructions: "Used for stress relief and deeper sleep.",
       priceInr: 499,
       stockQty: 25,
       unitLabel: "100g Glass Jar",
@@ -193,6 +296,16 @@ test("Vendor approval and medicine visibility workflow", async () => {
       vendorApprovalStatus: "pending",
       createdAt: ts,
       updatedAt: ts,
+    })
+  );
+
+  // Vendor updating symptoms/brand must remain pending
+  await assertSucceeds(
+    vendorDb.collection("medicines").doc("med_1").update({
+      brandName: "Charaka Classical",
+      symptoms: "stress, anxiety, sleeplessness",
+      approvalStatus: "pending",
+      updatedAt: nowMinus(600),
     })
   );
 

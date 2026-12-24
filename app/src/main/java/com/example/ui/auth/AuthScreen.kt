@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
@@ -307,24 +306,23 @@ fun AuthScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "Choose your portal",
+                        text = "Choose mobile app",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Role-based access protects customers, regional Vaidhyas, organizations, and moderation administrators.",
+                        text = "Separate dedicated apps for end users and regional Vaidhyas, organizations, or manufacturers.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         listOf(
-                            Triple(UserRole.CUSTOMER, "Customer", Icons.Rounded.ShoppingBag),
-                            Triple(UserRole.VENDOR, "Vendor", Icons.Rounded.Storefront),
-                            Triple(UserRole.ADMIN, "Admin", Icons.Rounded.AdminPanelSettings)
+                            Triple(UserRole.CUSTOMER, "Customer App", Icons.Rounded.ShoppingBag),
+                            Triple(UserRole.VENDOR, "Vendor App", Icons.Rounded.Storefront)
                         ).forEach { (role, label, icon) ->
                             FilterChip(
                                 selected = selectedPortalRole == role,
@@ -346,9 +344,8 @@ fun AuthScreen(
                     }
 
                     val portalNote = when (selectedPortalRole) {
-                        UserRole.CUSTOMER -> "Browse admin-approved remedies, pay via configurable gateways, track parcels live, and review both medicines & Vaidhyas."
-                        UserRole.VENDOR -> "Register your clinic, organization, or manufacturing unit. New vendors and medicines stay Pending until admin approval."
-                        UserRole.ADMIN -> "Moderate pending vendors & medicines, inspect cross-vendor orders, view analytics, and configure payment gateways."
+                        UserRole.VENDOR -> "Dedicated Partner app for Vaidhyas, organizations & manufacturers. Submit formulations for approval and fulfill orders live."
+                        else -> "Dedicated Storefront app for end users. Browse admin-approved remedies, pay via configurable gateways, track parcels, and review both herbs & Vaidhyas."
                     }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -436,7 +433,7 @@ fun AuthScreen(
                     }
 
                     Text(
-                        text = "Admin permissions are enforced server-side by verified email & Firestore security rules.",
+                        text = "Admin moderation & gateway config are web-only (admin.ayurbot.in) — no admin mobile app.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

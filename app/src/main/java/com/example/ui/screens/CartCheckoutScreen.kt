@@ -64,6 +64,8 @@ fun CartCheckoutScreen(
     profile: UserProfile?,
     paymentRegistry: PaymentGatewayRegistry,
     isBusy: Boolean,
+    isGuest: Boolean = false,
+    onRequireSignIn: () -> Unit = {},
     onUpdateQty: (medicineId: String, newQty: Int) -> Unit,
     onPlaceOrder: (
         items: List<CartItem>,
@@ -127,6 +129,37 @@ fun CartCheckoutScreen(
                     CartLineCard(item = item, onUpdateQty = onUpdateQty)
                 }
 
+                if (isGuest) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                SummaryRow("Cart Subtotal", formatInr(subtotal))
+                                Text(
+                                    "Sign in or create an account to enter your delivery address, choose a payment gateway, and place your order securely.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Button(
+                                    onClick = onRequireSignIn,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .testTag("guest_sign_in_to_order_button")
+                                ) {
+                                    Text("Sign In / Sign Up to Order • ${formatInr(subtotal)}")
+                                }
+                            }
+                        }
+                    }
+                } else {
                 item {
                     SectionHeader(
                         title = "Delivery Details",
@@ -331,6 +364,7 @@ fun CartCheckoutScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

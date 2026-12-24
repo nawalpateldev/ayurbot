@@ -86,15 +86,19 @@ service cloud.firestore {
 
     function isValidMedicine(data) {
       return data.keys().hasAll(['vendorId', 'vendorOwnerUid', 'vendorName', 'vendorType', 'name', 'category', 'doshaSuitability', 'description', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'vendorApprovalStatus', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['vendorId', 'vendorOwnerUid', 'vendorName', 'vendorType', 'name', 'category', 'doshaSuitability', 'description', 'ingredients', 'dosage', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'vendorApprovalStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['vendorId', 'vendorOwnerUid', 'vendorName', 'vendorType', 'name', 'brandName', 'category', 'doshaSuitability', 'description', 'symptoms', 'diseases', 'usageInstructions', 'ingredients', 'dosage', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'vendorApprovalStatus', 'createdAt', 'updatedAt']) &&
         data.vendorId is string && isValidId(data.vendorId) &&
         data.vendorOwnerUid is string && isValidId(data.vendorOwnerUid) &&
         data.vendorName is string && data.vendorName.size() >= 2 && data.vendorName.size() <= 100 &&
         data.vendorType in ['vaidhya', 'organization', 'manufacturer'] &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        (!('brandName' in data) || (data.brandName is string && data.brandName.size() <= 100)) &&
         data.category in ['churna', 'rasayana', 'taila', 'kwatha', 'vati', 'asava'] &&
         data.doshaSuitability in ['vata', 'pitta', 'kapha', 'tridosha'] &&
         data.description is string && data.description.size() >= 5 && data.description.size() <= 600 &&
+        (!('symptoms' in data) || (data.symptoms is string && data.symptoms.size() <= 400)) &&
+        (!('diseases' in data) || (data.diseases is string && data.diseases.size() <= 400)) &&
+        (!('usageInstructions' in data) || (data.usageInstructions is string && data.usageInstructions.size() <= 400)) &&
         (!('ingredients' in data) || (data.ingredients is string && data.ingredients.size() <= 300)) &&
         (!('dosage' in data) || (data.dosage is string && data.dosage.size() <= 200)) &&
         data.priceInr is number && data.priceInr > 0 && data.priceInr <= 100000 &&
@@ -224,16 +228,14 @@ service cloud.firestore {
     }
 
     match /vendors/{vendorId} {
-      allow get: if isSignedIn() && isValidId(vendorId) && (
+      allow get: if isValidId(vendorId) && (
         existing().approvalStatus == 'approved' ||
-        existing().ownerUserId == request.auth.uid ||
+        (isSignedIn() && existing().ownerUserId == request.auth.uid) ||
         isAdmin()
       );
-      allow list: if isSignedIn() && (
-        resource.data.approvalStatus == 'approved' ||
-        resource.data.ownerUserId == request.auth.uid ||
-        isAdmin()
-      );
+      allow list: if resource.data.approvalStatus == 'approved' ||
+        (isSignedIn() && resource.data.ownerUserId == request.auth.uid) ||
+        isAdmin();
       allow create: if isSignedIn() && isValidId(vendorId) && isValidVendor(incoming()) && (
         isAdmin() || (
           incoming().ownerUserId == request.auth.uid &&
@@ -252,16 +254,14 @@ service cloud.firestore {
     }
 
     match /medicines/{medicineId} {
-      allow get: if isSignedIn() && isValidId(medicineId) && (
+      allow get: if isValidId(medicineId) && (
         (existing().approvalStatus == 'approved' && existing().vendorApprovalStatus == 'approved') ||
-        existing().vendorOwnerUid == request.auth.uid ||
+        (isSignedIn() && existing().vendorOwnerUid == request.auth.uid) ||
         isAdmin()
       );
-      allow list: if isSignedIn() && (
-        (resource.data.approvalStatus == 'approved' && resource.data.vendorApprovalStatus == 'approved') ||
-        resource.data.vendorOwnerUid == request.auth.uid ||
-        isAdmin()
-      );
+      allow list: if (resource.data.approvalStatus == 'approved' && resource.data.vendorApprovalStatus == 'approved') ||
+        (isSignedIn() && resource.data.vendorOwnerUid == request.auth.uid) ||
+        isAdmin();
       allow create: if isSignedIn() && isValidId(medicineId) && isValidMedicine(incoming()) && (
         isAdmin() || (
           incoming().vendorOwnerUid == request.auth.uid &&
@@ -278,7 +278,7 @@ service cloud.firestore {
         isAdmin() || (
           existing().vendorOwnerUid == request.auth.uid &&
           incoming().approvalStatus == 'pending' &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'doshaSuitability', 'description', 'ingredients', 'dosage', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'brandName', 'category', 'doshaSuitability', 'description', 'symptoms', 'diseases', 'usageInstructions', 'ingredients', 'dosage', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'updatedAt'])
         )
       );
       allow delete: if isSignedIn() && isValidId(medicineId) && (
@@ -333,8 +333,8 @@ service cloud.firestore {
     }
 
     match /reviews/{reviewId} {
-      allow get: if isSignedIn() && isValidId(reviewId);
-      allow list: if isSignedIn() && (resource.data.targetType == 'medicine' || resource.data.targetType == 'vendor');
+      allow get: if isValidId(reviewId);
+      allow list: if resource.data.targetType == 'medicine' || resource.data.targetType == 'vendor';
       allow create: if isSignedIn() && isValidId(reviewId) && isValidReview(incoming()) &&
         incoming().authorUserId == request.auth.uid;
       allow update: if isSignedIn() && isValidId(reviewId) && isValidReview(incoming()) &&

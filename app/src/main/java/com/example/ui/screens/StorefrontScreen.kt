@@ -25,12 +25,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.LocalFlorist
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.RateReview
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -58,17 +66,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DoshaType
 import com.example.data.model.Medicine
 import com.example.data.model.MedicineCategory
+import com.example.data.model.RatingSummary
 import com.example.data.model.Review
 import com.example.data.model.Vendor
 import com.example.data.model.VendorType
 import com.example.data.model.ratingFor
+import com.example.data.search.MedicineSearchEngine
 import com.example.ui.components.AyurImage
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.LoadingPanel
@@ -79,6 +91,25 @@ import com.example.ui.components.StatusPill
 import com.example.ui.components.UiState
 import com.example.ui.components.WriteReviewDialog
 import com.example.ui.components.formatInr
+import com.example.ui.theme.SuccessJade
+import java.util.Locale
+
+private enum class StoreSortMode(val label: String) {
+    FEATURED("Popular"),
+    PRICE_LOW("Price ↑"),
+    PRICE_HIGH("Price ↓"),
+    TOP_RATED("Top Rated")
+}
+
+private fun categoryIcon(key: String): ImageVector = when (key) {
+    "churna" -> Icons.Rounded.Spa
+    "rasayana" -> Icons.Rounded.Eco
+    "taila" -> Icons.Rounded.WaterDrop
+    "kwatha" -> Icons.Rounded.Science
+    "vati" -> Icons.Rounded.Medication
+    "asava" -> Icons.Rounded.LocalFlorist
+    else -> Icons.Rounded.LocalFlorist
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,193 +118,407 @@ fun StorefrontScreen(
     vendorsState: UiState<List<Vendor>>,
     medicineReviewsState: UiState<List<Review>>,
     vendorReviewsState: UiState<List<Review>>,
+    deliveryCity: String,
     searchQuery: String,
     selectedCategory: String,
     selectedDosha: String,
-    isAdminSession: Boolean,
     onSearchChange: (String) -> Unit,
     onCategoryChange: (String) -> Unit,
     onDoshaChange: (String) -> Unit,
     onAddToCart: (Medicine) -> Unit,
-    onSubmitReview: (targetType: String, targetId: String, targetName: String, rating: Int, comment: String) -> Unit,
-    onSeedCatalog: () -> Unit,
-    onOpenAdmin: () -> Unit
+    onBuyNow: (Medicine) -> Unit,
+    onSubmitReview: (targetType: String, targetId: String, targetName: String, rating: Int, comment: String) -> Unit
 ) {
     val medReviews = (medicineReviewsState as? UiState.Success)?.data.orEmpty()
     val vendReviews = (vendorReviewsState as? UiState.Success)?.data.orEmpty()
+    val vendorsList = (vendorsState as? UiState.Success)?.data.orEmpty()
+    val isSearching = searchQuery.isNotBlank()
 
+    var sortMode by remember { mutableStateOf(StoreSortMode.FEATURED) }
     var selectedMedicine by remember { mutableStateOf<Medicine?>(null) }
     var selectedVendor by remember { mutableStateOf<Vendor?>(null) }
-    var reviewTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) } // type, id, name
+    var reviewTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+
+    val medicinesSuccessData = (medicinesState as? UiState.Success)?.data.orEmpty()
+    val sortedMatches = remember(
+        medicinesSuccessData,
+        vendorsList,
+        selectedCategory,
+        selectedDosha,
+        searchQuery,
+        sortMode,
+        medReviews
+    ) {
+        val categoryAndDoshaFiltered = medicinesSuccessData.filter { med ->
+            val matchesCat = selectedCategory == "all" || med.category == selectedCategory
+            val matchesDosha = selectedDosha == "all" || med.doshaSuitability == selectedDosha
+            matchesCat && matchesDosha
+        }
+        val ranked = MedicineSearchEngine.searchAndRank(categoryAndDoshaFiltered, vendorsList, searchQuery)
+        when (sortMode) {
+            StoreSortMode.FEATURED -> ranked
+            StoreSortMode.PRICE_LOW -> ranked.sortedBy { it.medicine.priceInr }
+            StoreSortMode.PRICE_HIGH -> ranked.sortedByDescending { it.medicine.priceInr }
+            StoreSortMode.TOP_RATED -> ranked.sortedByDescending {
+                medReviews.ratingFor("medicine", it.medicine.id).average
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(top = 6.dp, bottom = 100.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Editorial Hero Banner
+        // Delivery Location Bar (Flipkart-style)
         item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(22.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                AyurImage(
-                    imageKey = "hero",
-                    contentDescription = "Ayurbot classical formulations",
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.LocationOn,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (deliveryCity.isNotBlank()) "Delivering to $deliveryCity" else "Pan-India Ayurvedic Delivery",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primary
+                    ) {
+                        Text(
+                            text = "AYURBOT ASSURED",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFF6E6C2),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Prominent Full-Width Marketplace Search Bar
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    placeholder = { Text("Search medicine, brand, Vaidhya, symptom, disease...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { onSearchChange("") }) {
+                                Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    ),
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color(0xDE0F221A), Color(0x550F221A), Color.Transparent)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .testTag("store_search_input")
+                )
+
+                // Quick Symptom / Disease / Use Chips
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(MedicineSearchEngine.QUICK_SEARCH_SUGGESTIONS) { suggestion ->
+                        val active = searchQuery.equals(suggestion, ignoreCase = true)
+                        FilterChip(
+                            selected = active,
+                            onClick = { onSearchChange(if (active) "" else suggestion) },
+                            label = { Text(suggestion, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("quick_search_${suggestion.lowercase().replace(" ", "_")}")
+                        )
+                    }
+                }
+            }
+        }
+
+        // Flipkart-style Circular Category Icon Strip
+        item {
+            val catTiles = listOf("all" to "All") + MedicineCategory.entries.map { it.key to it.label }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(catTiles) { (key, label) ->
+                    val selected = selectedCategory == key
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .width(64.dp)
+                            .clickable { onCategoryChange(key) }
+                            .testTag("category_tile_$key")
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                            tonalElevation = if (selected) 2.dp else 0.dp,
+                            modifier = Modifier.size(54.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = categoryIcon(key),
+                                    contentDescription = label,
+                                    tint = if (selected) Color(0xFFF6E6C2) else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        // Horizontal Promo Carousel Banners (hide while actively searching so relevant results stay above the fold)
+        if (!isSearching) {
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        PromoBannerCard(
+                            badge = "VERIFIED MAKERS",
+                            title = "Regional Kerala\nVaidhya Remedies",
+                            subtitle = "Admin-moderated • Lab-certified",
+                            imageKey = "hero"
+                        )
+                    }
+                    item {
+                        PromoBannerCard(
+                            badge = "SMALL BATCH",
+                            title = "Himalayan Pure\nChurnas & Oils",
+                            subtitle = "Direct from grower co-ops",
+                            imageKey = "churna"
+                        )
+                    }
+                    item {
+                        PromoBannerCard(
+                            badge = "LIVE TRACKING",
+                            title = "Track Every Herb\nDoor to Door",
+                            subtitle = "Placed to Delivered in real time",
+                            imageKey = "tonic"
+                        )
+                    }
+                }
+            }
+        }
+
+        // Sort & Dosha Filter Ribbon
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(StoreSortMode.entries) { mode ->
+                        FilterChip(
+                            selected = sortMode == mode,
+                            onClick = { sortMode = mode },
+                            label = { Text(mode.label, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
                             )
                         )
-                )
-                Column(
-                    verticalArrangement = Arrangement.Bottom,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(20.dp)
-                ) {
-                    StatusPill(
-                        label = "Admin-Verified Apothecary",
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = Color.White
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Pure Botanical\nRemedies",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = Color(0xFFFFFCF6)
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Direct from regional Vaidhyas & GMP organizations",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFE9E2D4),
-                        modifier = Modifier.fillMaxWidth(0.76f)
-                    )
+                    }
+                    items(listOf(DoshaType.VATA, DoshaType.PITTA, DoshaType.KAPHA, DoshaType.TRIDOSHA)) { dosha ->
+                        val active = selectedDosha == dosha.key
+                        FilterChip(
+                            selected = active,
+                            onClick = { onDoshaChange(if (active) "all" else dosha.key) },
+                            label = { Text(dosha.label, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        )
+                    }
                 }
             }
         }
 
-        // Search Bar
+        // Section Header for 2-Column Ecommerce Grid
         item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("Search Ashwagandha, Churna, Vaidhya...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotBlank()) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                ),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("store_search_input")
-            )
+                    .padding(horizontal = 16.dp)
+            ) {
+                SectionHeader(
+                    title = "Shop Ayurvedic Medicines",
+                    subtitle = "Approved formulations ready to dispatch"
+                )
+            }
         }
 
-        // Category Filter Row
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = selectedCategory == "all",
-                        onClick = { onCategoryChange("all") },
-                        label = { Text("All Herbs") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    )
+        // 2-Column Flipkart-Style Product Grid (strictly relevant results when searching)
+        when (medicinesState) {
+            is UiState.Loading -> item { LoadingPanel() }
+            is UiState.Error -> item {
+                EmptyStatePanel(
+                    icon = Icons.Rounded.LocalFlorist,
+                    title = "Couldn't load medicines",
+                    subtitle = medicinesState.message
+                )
+            }
+            is UiState.Success -> {
+                val sorted = sortedMatches
+
+                if (isSearching && sorted.isNotEmpty()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .testTag("search_results_banner")
+                        ) {
+                            Text(
+                                text = "Showing ${sorted.size} relevant medicine(s) matching \"${searchQuery.trim()}\" in name, brand, Vaidhya, description, symptoms, disease, or uses.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
                 }
-                items(MedicineCategory.entries) { cat ->
-                    FilterChip(
-                        selected = selectedCategory == cat.key,
-                        onClick = { onCategoryChange(cat.key) },
-                        label = { Text(cat.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+
+                if (medicinesState.data.isEmpty()) {
+                    item {
+                        EmptyStatePanel(
+                            icon = Icons.Rounded.LocalFlorist,
+                            title = "Marketplace awaiting stock",
+                            subtitle = "Approved medicines from verified Vaidhyas will appear here once moderated on the Admin Web Dashboard."
                         )
-                    )
+                    }
+                } else if (sorted.isEmpty()) {
+                    item {
+                        EmptyStatePanel(
+                            icon = Icons.Rounded.Search,
+                            title = "No matching medicines",
+                            subtitle = if (isSearching) {
+                                "No approved medicine mentions \"${searchQuery.trim()}\" in its name, brand, Vaidhya, symptoms, disease, description, or uses."
+                            } else {
+                                "Try selecting All categories or clearing filters."
+                            },
+                            actionLabel = "Reset Filters",
+                            onAction = {
+                                onSearchChange("")
+                                onCategoryChange("all")
+                                onDoshaChange("all")
+                            }
+                        )
+                    }
+                } else {
+                    val rows = sorted.chunked(2)
+                    items(rows) { pair ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                        ) {
+                            pair.forEach { result ->
+                                val med = result.medicine
+                                val summary = remember(medReviews, med.id) {
+                                    medReviews.ratingFor("medicine", med.id)
+                                }
+                                EcommerceProductTile(
+                                    medicine = med,
+                                    ratingSummary = summary,
+                                    matchedFields = result.matchedFields,
+                                    onClick = { selectedMedicine = med },
+                                    onAddToCart = { onAddToCart(med) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // Dosha Quick Filter
+        // Verified Vaidhyas & Organizations Horizontal Strip
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = selectedDosha == "all",
-                        onClick = { onDoshaChange("all") },
-                        label = { Text("All Doshas") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    )
-                }
-                items(listOf(DoshaType.VATA, DoshaType.PITTA, DoshaType.KAPHA, DoshaType.TRIDOSHA)) { dosha ->
-                    FilterChip(
-                        selected = selectedDosha == dosha.key,
-                        onClick = { onDoshaChange(dosha.key) },
-                        label = { Text(dosha.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    )
-                }
-            }
-        }
-
-        // Verified Regional Vaidhyas & Organizations
-        item {
+            Spacer(Modifier.height(4.dp))
             SectionHeader(
-                title = "Verified Vaidhyas & Makers",
-                subtitle = "Only admin-approved practitioners appear here"
+                title = "Top Verified Vaidhyas",
+                subtitle = "Rated independently for authenticity & dispatch",
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             when (vendorsState) {
                 is UiState.Loading -> LoadingPanel()
                 is UiState.Error -> Text(
                     text = vendorsState.message,
                     color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
                 is UiState.Success -> {
                     if (vendorsState.data.isEmpty()) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
                         ) {
                             Text(
-                                text = "No approved Vaidhyas listed yet.",
-                                style = MaterialTheme.typography.bodyMedium,
+                                "No approved Vaidhyas listed yet.",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
+                                modifier = Modifier.padding(14.dp)
                             )
                         }
                     } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             items(vendorsState.data, key = { it.id }) { vendor ->
                                 val summary = remember(vendReviews, vendor.id) {
                                     vendReviews.ratingFor("vendor", vendor.id)
@@ -289,114 +534,9 @@ fun StorefrontScreen(
                 }
             }
         }
-
-        // Approved Medicines Catalog
-        item {
-            SectionHeader(
-                title = "Approved Formulations",
-                subtitle = "Pending vendor medicines stay hidden until moderated"
-            )
-        }
-
-        when (medicinesState) {
-            is UiState.Loading -> item { LoadingPanel() }
-            is UiState.Error -> item {
-                EmptyStatePanel(
-                    icon = Icons.Rounded.LocalFlorist,
-                    title = "Couldn't load medicines",
-                    subtitle = medicinesState.message
-                )
-            }
-            is UiState.Success -> {
-                val filtered = medicinesState.data.filter { med ->
-                    val matchesSearch = searchQuery.isBlank() ||
-                        med.name.contains(searchQuery, ignoreCase = true) ||
-                        med.vendorName.contains(searchQuery, ignoreCase = true) ||
-                        med.description.contains(searchQuery, ignoreCase = true)
-                    val matchesCat = selectedCategory == "all" || med.category == selectedCategory
-                    val matchesDosha = selectedDosha == "all" || med.doshaSuitability == selectedDosha
-                    matchesSearch && matchesCat && matchesDosha
-                }
-
-                if (medicinesState.data.isEmpty()) {
-                    item {
-                        EmptyStatePanel(
-                            icon = Icons.Rounded.LocalFlorist,
-                            title = "Marketplace awaiting stock",
-                            subtitle = if (isAdminSession) {
-                                "Load starter Vaidhyas, approved & pending medicines, and configurable payment gateways into Firestore."
-                            } else {
-                                "Approved medicines from verified Vaidhyas will appear here once moderated by an admin."
-                            },
-                            actionLabel = if (isAdminSession) "Load Starter Catalog" else null,
-                            onAction = if (isAdminSession) onSeedCatalog else null
-                        )
-                    }
-                } else if (filtered.isEmpty()) {
-                    item {
-                        EmptyStatePanel(
-                            icon = Icons.Rounded.Search,
-                            title = "No matching formulations",
-                            subtitle = "Try clearing your search or selecting All Herbs / All Doshas.",
-                            actionLabel = "Reset Filters",
-                            onAction = {
-                                onSearchChange("")
-                                onCategoryChange("all")
-                                onDoshaChange("all")
-                            }
-                        )
-                    }
-                } else {
-                    items(filtered, key = { it.id }) { medicine ->
-                        val medRating = remember(medReviews, medicine.id) {
-                            medReviews.ratingFor("medicine", medicine.id)
-                        }
-                        MedicineCatalogCard(
-                            medicine = medicine,
-                            ratingSummary = medRating,
-                            onClick = { selectedMedicine = medicine },
-                            onAddToCart = { onAddToCart(medicine) }
-                        )
-                    }
-                }
-            }
-        }
-
-        if (isAdminSession) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.padding(14.dp)
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "Admin Moderation Queue",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                            Text(
-                                "Approve pending vendors, medicines & configure gateways.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Button(onClick = onOpenAdmin, modifier = Modifier.testTag("open_admin_shortcut")) {
-                            Text("Open")
-                        }
-                    }
-                }
-            }
-        }
     }
 
-    // Medicine Detail Bottom Sheet with Dual Reviews (Medicine AND Vaidhya!)
+    // Medicine Detail Bottom Sheet with Dual Reviews (Medicine AND Vaidhya) + Buy Now / Add to Cart
     selectedMedicine?.let { med ->
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var detailTab by remember(med.id) { mutableIntStateOf(0) }
@@ -435,7 +575,7 @@ fun StorefrontScreen(
                             Icon(
                                 Icons.Rounded.Verified,
                                 contentDescription = "Approved vendor",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = SuccessJade,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(Modifier.width(4.dp))
@@ -471,7 +611,35 @@ fun StorefrontScreen(
                     )
                 }
 
+                if (med.brandName.isNotBlank()) {
+                    Text(
+                        "Brand: ${med.brandName}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
                 Text(med.description, style = MaterialTheme.typography.bodyLarge)
+                if (med.symptoms.isNotBlank()) {
+                    Text(
+                        "Symptoms & Relief: ${med.symptoms}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                if (med.diseases.isNotBlank()) {
+                    Text(
+                        "Conditions / Diseases: ${med.diseases}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (med.usageInstructions.isNotBlank()) {
+                    Text(
+                        "Uses: ${med.usageInstructions}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (med.ingredients.isNotBlank()) {
                     Text(
                         "Ingredients: ${med.ingredients}",
@@ -481,31 +649,50 @@ fun StorefrontScreen(
                 }
                 if (med.dosage.isNotBlank()) {
                     Text(
-                        "Suggested Use: ${med.dosage}",
+                        "Suggested Dosage: ${med.dosage}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                Button(
-                    onClick = {
-                        onAddToCart(med)
-                        selectedMedicine = null
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("detail_add_to_cart_button")
+                // Dual Flipkart-style CTA Row: Add to Cart + Buy Now
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.AddShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add to Cart • ${formatInr(med.priceInr)}")
+                    OutlinedButton(
+                        onClick = {
+                            onAddToCart(med)
+                            selectedMedicine = null
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .testTag("detail_add_to_cart_button")
+                    ) {
+                        Icon(Icons.Rounded.AddShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add to Cart")
+                    }
+                    Button(
+                        onClick = {
+                            onBuyNow(med)
+                            selectedMedicine = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .testTag("detail_buy_now_button")
+                    ) {
+                        Text("Buy Now")
+                    }
                 }
 
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
 
-                // Dual Reviews Tab: Medicine Reviews vs Vaidhya/Org Reviews
                 TabRow(selectedTabIndex = detailTab) {
                     Tab(
                         selected = detailTab == 0,
@@ -640,13 +827,211 @@ fun StorefrontScreen(
 }
 
 @Composable
+private fun PromoBannerCard(
+    badge: String,
+    title: String,
+    subtitle: String,
+    imageKey: String
+) {
+    Box(
+        modifier = Modifier
+            .width(300.dp)
+            .height(148.dp)
+            .clip(RoundedCornerShape(18.dp))
+    ) {
+        AyurImage(
+            imageKey = imageKey,
+            contentDescription = title,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xE010231B), Color(0x6610231B), Color.Transparent)
+                    )
+                )
+        )
+        Column(
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.secondary
+            ) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = Color(0xFFFFFCF6)
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFE9E2D4)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EcommerceProductTile(
+    medicine: Medicine,
+    ratingSummary: RatingSummary,
+    matchedFields: List<String> = emptyList(),
+    onClick: () -> Unit,
+    onAddToCart: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .testTag("medicine_card_${medicine.id}")
+    ) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(4f / 3f)
+                    .clip(RoundedCornerShape(10.dp))
+            ) {
+                AyurImage(
+                    imageKey = medicine.imageKey,
+                    contentDescription = medicine.name,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // Rating Pill overlaid cleanly bottom-left (Flipkart style!)
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (ratingSummary.count > 0) SuccessJade else Color(0xCC1E3A2F),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (ratingSummary.count > 0) {
+                                String.format(Locale.US, "%.1f", ratingSummary.average)
+                            } else "New",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (ratingSummary.count > 0) {
+                            Spacer(Modifier.width(2.dp))
+                            Icon(
+                                Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = medicine.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                minLines = 2
+            )
+            Text(
+                text = if (medicine.brandName.isNotBlank()) "${medicine.brandName} • ${medicine.vendorName}" else medicine.vendorName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (matchedFields.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                ) {
+                    Text(
+                        text = "Matched: ${matchedFields.take(2).joinToString(", ")}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = formatInr(medicine.priceInr),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Icon(
+                    Icons.Rounded.Verified,
+                    contentDescription = "Assured",
+                    tint = SuccessJade,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = "${medicine.unitLabel} • ${DoshaType.fromKey(medicine.doshaSuitability).label}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onAddToCart,
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("add_cart_${medicine.id}")
+            ) {
+                Icon(
+                    Icons.Rounded.AddShoppingCart,
+                    contentDescription = "Add ${medicine.name} to cart",
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Add", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
 private fun VendorHighlightCard(
     vendor: Vendor,
-    ratingSummary: com.example.data.model.RatingSummary,
+    ratingSummary: RatingSummary,
     onClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
         modifier = Modifier
@@ -660,7 +1045,7 @@ private fun VendorHighlightCard(
                 contentDescription = vendor.name,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp)
+                    .height(98.dp)
             )
             Column(Modifier.padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -675,7 +1060,7 @@ private fun VendorHighlightCard(
                     Icon(
                         Icons.Rounded.Verified,
                         contentDescription = "Approved",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = SuccessJade,
                         modifier = Modifier.size(14.dp)
                     )
                 }
@@ -686,102 +1071,8 @@ private fun VendorHighlightCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 RatingPill(ratingSummary)
-            }
-        }
-    }
-}
-
-@Composable
-private fun MedicineCatalogCard(
-    medicine: Medicine,
-    ratingSummary: com.example.data.model.RatingSummary,
-    onClick: () -> Unit,
-    onAddToCart: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag("medicine_card_${medicine.id}")
-    ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AyurImage(
-                imageKey = medicine.imageKey,
-                contentDescription = medicine.name,
-                modifier = Modifier
-                    .size(94.dp)
-                    .clip(RoundedCornerShape(14.dp))
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusPill(
-                        MedicineCategory.fromKey(medicine.category).label,
-                        MaterialTheme.colorScheme.primaryContainer,
-                        MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    RatingPill(ratingSummary)
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = medicine.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = medicine.vendorName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        Text(
-                            text = formatInr(medicine.priceInr),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = medicine.unitLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clickable(onClick = onAddToCart)
-                            .testTag("add_cart_${medicine.id}")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Rounded.AddShoppingCart,
-                                contentDescription = "Add ${medicine.name} to cart",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
             }
         }
     }

@@ -19,8 +19,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -43,19 +45,21 @@ import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
+import com.example.ui.viewmodel.MobileAppMode
 
 @Composable
 fun ProfileScreen(
     profile: UserProfile?,
-    isAdminSession: Boolean,
+    appMode: MobileAppMode,
     isBusy: Boolean,
+    onSwitchAppMode: (MobileAppMode) -> Unit,
     onSaveProfile: (
         displayName: String,
         phone: String,
         address: String,
         city: String,
         dosha: DoshaType,
-        role: UserRole?
+        role: UserRole
     ) -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -66,9 +70,8 @@ fun ProfileScreen(
     var dosha by remember(profile?.doshaProfile) {
         mutableStateOf(DoshaType.fromKey(profile?.doshaProfile))
     }
-    var selectedRole by remember(profile?.role) {
-        mutableStateOf(UserRole.fromKey(profile?.role))
-    }
+
+    val otherMode = if (appMode == MobileAppMode.CUSTOMER) MobileAppMode.VENDOR else MobileAppMode.CUSTOMER
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -92,7 +95,7 @@ fun ProfileScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                if (isAdminSession) Icons.Rounded.VerifiedUser else Icons.Rounded.Person,
+                                if (appMode == MobileAppMode.VENDOR) Icons.Rounded.Storefront else Icons.Rounded.Person,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSecondary,
                                 modifier = Modifier.size(28.dp)
@@ -113,10 +116,43 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         StatusPill(
-                            label = if (isAdminSession) "VERIFIED ADMIN" else selectedRole.label.uppercase(),
+                            label = appMode.label.uppercase(),
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.primary
                         )
+                    }
+                }
+            }
+        }
+
+        // Dedicated App Switcher (Customer App <-> Vendor App)
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.padding(14.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Switch Mobile Experience", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Preview the separate ${otherMode.label} (${otherMode.appTitle}) workspace.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = { onSwitchAppMode(otherMode) },
+                        modifier = Modifier.testTag("switch_app_mode_button")
+                    ) {
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (otherMode == MobileAppMode.VENDOR) "Vendor" else "Customer")
                     }
                 }
             }
@@ -173,26 +209,11 @@ fun ProfileScreen(
                             )
                         }
                     }
-                    if (!isAdminSession) {
-                        Text("Account Portal Mode", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = selectedRole == UserRole.CUSTOMER,
-                                onClick = { selectedRole = UserRole.CUSTOMER },
-                                label = { Text("Customer") }
-                            )
-                            FilterChip(
-                                selected = selectedRole == UserRole.VENDOR,
-                                onClick = { selectedRole = UserRole.VENDOR },
-                                label = { Text("Vaidhya / Vendor") }
-                            )
-                        }
-                    }
                     Button(
                         onClick = {
                             onSaveProfile(
                                 displayName, phone, address, city, dosha,
-                                if (isAdminSession) UserRole.ADMIN else selectedRole
+                                if (appMode == MobileAppMode.VENDOR) UserRole.VENDOR else UserRole.CUSTOMER
                             )
                         },
                         enabled = !isBusy && displayName.trim().isNotEmpty(),
@@ -204,6 +225,33 @@ fun ProfileScreen(
                     ) {
                         Text(if (isBusy) "Saving..." else "Save Profile")
                     }
+                }
+            }
+        }
+
+        // Read-only notice confirming Admin is strictly Web-Only
+        item {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(14.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Language,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Admin Console is web-only (admin.ayurbot.in). Vendor/medicine approvals and payment gateway configuration are not available in mobile apps.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
