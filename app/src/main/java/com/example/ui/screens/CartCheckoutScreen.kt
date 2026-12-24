@@ -78,8 +78,19 @@ fun CartCheckoutScreen(
 ) {
     val gateways = (gatewaysState as? UiState.Success)?.data.orEmpty()
     var selectedGatewayId by remember { mutableStateOf<String?>(null) }
-    var customerName by remember(profile?.displayName) { mutableStateOf(profile?.displayName.orEmpty()) }
-    var shippingAddress by remember(profile?.address) { mutableStateOf(profile?.address.orEmpty()) }
+    val fullSavedName = remember(profile?.firstName, profile?.lastName, profile?.displayName) {
+        listOf(profile?.firstName.orEmpty().trim(), profile?.lastName.orEmpty().trim())
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .ifBlank { profile?.displayName.orEmpty() }
+    }
+    val formattedSavedAddress = remember(
+        profile?.address, profile?.city, profile?.state, profile?.country, profile?.pincode
+    ) {
+        profile?.formattedAddress().orEmpty()
+    }
+    var customerName by remember(fullSavedName) { mutableStateOf(fullSavedName) }
+    var shippingAddress by remember(formattedSavedAddress) { mutableStateOf(formattedSavedAddress) }
     var contactPhone by remember(profile?.phone) { mutableStateOf(profile?.phone.orEmpty()) }
     var validationError by remember { mutableStateOf<String?>(null) }
 

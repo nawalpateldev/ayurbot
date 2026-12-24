@@ -199,11 +199,19 @@ test("User profile isolation and prevention of admin role escalation", async () 
     })
   );
 
-  // Reject switching role to vendor works
+  // Customer saving structured signup details (name, mobile, address, city, state, country, pincode) works
   await assertSucceeds(
     aliceDb.collection("users").doc(CUSTOMER_UID).update({
-      role: "vendor",
+      firstName: "Alice",
+      lastName: "Sharma",
+      phone: "+919876543210",
+      address: "14 Neem Grove, MG Road",
       city: "Jaipur",
+      state: "Rajasthan",
+      country: "India",
+      pincode: "302001",
+      profileCompleted: true,
+      role: "vendor",
       updatedAt: nowMinus(500),
     })
   );

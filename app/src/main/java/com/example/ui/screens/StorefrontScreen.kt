@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -91,6 +92,12 @@ import com.example.ui.components.StatusPill
 import com.example.ui.components.UiState
 import com.example.ui.components.WriteReviewDialog
 import com.example.ui.components.formatInr
+import com.example.ui.theme.ChampagneIvory
+import com.example.ui.theme.OverlaySubtext
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.ScrimDark
+import com.example.ui.theme.ScrimMedium
+import com.example.ui.theme.ScrimPill
 import com.example.ui.theme.SuccessJade
 import java.util.Locale
 
@@ -202,7 +209,7 @@ fun StorefrontScreen(
                         Text(
                             text = "AYURBOT ASSURED",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFF6E6C2),
+                            color = ChampagneIvory,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
@@ -286,7 +293,7 @@ fun StorefrontScreen(
                                 Icon(
                                     imageVector = categoryIcon(key),
                                     contentDescription = label,
-                                    tint = if (selected) Color(0xFFF6E6C2) else MaterialTheme.colorScheme.primary,
+                                    tint = if (selected) ChampagneIvory else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
@@ -849,7 +856,7 @@ private fun PromoBannerCard(
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        listOf(Color(0xE010231B), Color(0x6610231B), Color.Transparent)
+                        listOf(ScrimDark, ScrimMedium, Color.Transparent)
                     )
                 )
         )
@@ -874,13 +881,13 @@ private fun PromoBannerCard(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
-                color = Color(0xFFFFFCF6)
+                color = PureWhite
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFE9E2D4)
+                color = OverlaySubtext
             )
         }
     }
@@ -898,7 +905,7 @@ private fun EcommerceProductTile(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .clickable(onClick = onClick)
             .testTag("medicine_card_${medicine.id}")
@@ -918,7 +925,7 @@ private fun EcommerceProductTile(
                 // Rating Pill overlaid cleanly bottom-left (Flipkart style!)
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = if (ratingSummary.count > 0) SuccessJade else Color(0xCC1E3A2F),
+                    color = if (ratingSummary.count > 0) SuccessJade else ScrimPill,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(6.dp)

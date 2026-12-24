@@ -69,6 +69,7 @@ import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.UiState
 import com.example.ui.screens.CartCheckoutScreen
 import com.example.ui.screens.StorefrontScreen
+import com.example.ui.theme.ChampagneIvory
 import com.example.ui.viewmodel.GuestStorefrontViewModel
 import kotlinx.coroutines.launch
 
@@ -133,7 +134,7 @@ fun GuestAppShell(
                                     Icon(
                                         Icons.Rounded.LocalFlorist,
                                         contentDescription = null,
-                                        tint = Color(0xFFF6E6C2),
+                                        tint = ChampagneIvory,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }

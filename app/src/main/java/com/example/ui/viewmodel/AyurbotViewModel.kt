@@ -9,6 +9,7 @@ import com.example.data.model.Medicine
 import com.example.data.model.OrderRecord
 import com.example.data.model.OrderStatus
 import com.example.data.model.PaymentGateway
+import com.example.data.model.PendingSignupDraft
 import com.example.data.model.Review
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
@@ -35,7 +36,8 @@ enum class MobileAppMode(val key: String, val appTitle: String, val label: Strin
 class AyurbotViewModel(
     private val repository: AyurbotRepository,
     val currentUserId: String,
-    initialRole: UserRole
+    initialRole: UserRole,
+    initialSignupDraft: PendingSignupDraft? = null
 ) : ViewModel() {
 
     val paymentRegistry = repository.paymentRegistry
@@ -117,7 +119,8 @@ class AyurbotViewModel(
             val safeRole = if (initialRole == UserRole.VENDOR) UserRole.VENDOR else UserRole.CUSTOMER
             repository.ensureUserProfile(
                 displayNameFallback = "Ayurbot Member",
-                preferredRole = safeRole
+                preferredRole = safeRole,
+                signupDraft = initialSignupDraft
             ).onFailure {
                 _feedback.value = it.localizedMessage ?: "Could not initialize account profile."
             }
@@ -158,16 +161,22 @@ class AyurbotViewModel(
         }
     }
 
-    // === Account Profile ===
+    // === Account Profile & Customer Signup Details ===
     fun updateProfile(
-        displayName: String,
+        firstName: String,
+        lastName: String,
         phone: String,
         address: String,
         city: String,
+        state: String,
+        country: String,
+        pincode: String,
         doshaProfile: DoshaType,
         role: UserRole
-    ) = runAction("Profile updated.") {
-        repository.updateUserProfile(displayName, phone, address, city, doshaProfile, role)
+    ) = runAction("Profile & delivery details saved.") {
+        repository.updateUserProfile(
+            firstName, lastName, phone, address, city, state, country, pincode, doshaProfile, role
+        )
     }
 
     // === Customer Cart & Orders ===

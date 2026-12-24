@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Language
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.model.DoshaType
 import com.example.data.model.UserProfile
@@ -54,19 +56,35 @@ fun ProfileScreen(
     isBusy: Boolean,
     onSwitchAppMode: (MobileAppMode) -> Unit,
     onSaveProfile: (
-        displayName: String,
+        firstName: String,
+        lastName: String,
         phone: String,
         address: String,
         city: String,
+        state: String,
+        country: String,
+        pincode: String,
         dosha: DoshaType,
         role: UserRole
     ) -> Unit,
     onSignOut: () -> Unit
 ) {
-    var displayName by remember(profile?.displayName) { mutableStateOf(profile?.displayName.orEmpty()) }
+    val fallbackParts = remember(profile?.displayName) {
+        profile?.displayName.orEmpty().trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    }
+    var firstName by remember(profile?.firstName, profile?.displayName) {
+        mutableStateOf(profile?.firstName?.ifBlank { fallbackParts.firstOrNull().orEmpty() }.orEmpty())
+    }
+    var lastName by remember(profile?.lastName, profile?.displayName) {
+        mutableStateOf(profile?.lastName?.ifBlank { fallbackParts.drop(1).joinToString(" ") }.orEmpty())
+    }
     var phone by remember(profile?.phone) { mutableStateOf(profile?.phone.orEmpty()) }
     var address by remember(profile?.address) { mutableStateOf(profile?.address.orEmpty()) }
     var city by remember(profile?.city) { mutableStateOf(profile?.city.orEmpty()) }
+    var stateName by remember(profile?.state) { mutableStateOf(profile?.state.orEmpty()) }
+    var country by remember(profile?.country) { mutableStateOf(profile?.country?.ifBlank { "India" } ?: "India") }
+    var pincode by remember(profile?.pincode) { mutableStateOf(profile?.pincode.orEmpty()) }
+    var validationError by remember { mutableStateOf<String?>(null) }
     var dosha by remember(profile?.doshaProfile) {
         mutableStateOf(DoshaType.fromKey(profile?.doshaProfile))
     }
@@ -171,34 +189,70 @@ fun ProfileScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedTextField(
-                        value = displayName,
-                        onValueChange = { displayName = it },
-                        label = { Text("Full Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = firstName,
+                            onValueChange = { firstName = it; validationError = null },
+                            label = { Text("First Name *") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = lastName,
+                            onValueChange = { lastName = it; validationError = null },
+                            label = { Text("Last Name *") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     OutlinedTextField(
                         value = phone,
-                        onValueChange = { phone = it },
-                        label = { Text("Phone Number") },
+                        onValueChange = { phone = it; validationError = null },
+                        label = { Text("Mobile Number *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = address,
-                        onValueChange = { address = it },
-                        label = { Text("Saved Shipping Address") },
+                        onValueChange = { address = it; validationError = null },
+                        label = { Text("Street Address *") },
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = city,
-                        onValueChange = { city = it },
-                        label = { Text("City / Region") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = city,
+                            onValueChange = { city = it; validationError = null },
+                            label = { Text("City *") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = pincode,
+                            onValueChange = { pincode = it; validationError = null },
+                            label = { Text("Pincode *") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = stateName,
+                            onValueChange = { stateName = it; validationError = null },
+                            label = { Text("State *") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = country,
+                            onValueChange = { country = it; validationError = null },
+                            label = { Text("Country *") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Text("Prakriti / Dosha Profile", style = MaterialTheme.typography.labelLarge)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(DoshaType.entries) { d ->
@@ -209,14 +263,36 @@ fun ProfileScreen(
                             )
                         }
                     }
+                    if (validationError != null) {
+                        Text(
+                            text = validationError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Button(
                         onClick = {
-                            onSaveProfile(
-                                displayName, phone, address, city, dosha,
-                                if (appMode == MobileAppMode.VENDOR) UserRole.VENDOR else UserRole.CUSTOMER
-                            )
+                            val phoneDigits = phone.filter { it.isDigit() }
+                            validationError = when {
+                                firstName.trim().isEmpty() -> "First name is required."
+                                lastName.trim().isEmpty() -> "Last name is required."
+                                phoneDigits.length !in 10..15 -> "Enter a valid mobile number (10–15 digits)."
+                                address.trim().length < 5 -> "Enter your full street address (min 5 characters)."
+                                city.trim().isEmpty() -> "City is required."
+                                stateName.trim().isEmpty() -> "State is required."
+                                country.trim().isEmpty() -> "Country is required."
+                                pincode.trim().length !in 4..12 -> "Enter a valid pincode / postal code."
+                                else -> null
+                            }
+                            if (validationError == null) {
+                                onSaveProfile(
+                                    firstName, lastName, phone, address, city,
+                                    stateName, country, pincode, dosha,
+                                    if (appMode == MobileAppMode.VENDOR) UserRole.VENDOR else UserRole.CUSTOMER
+                                )
+                            }
                         },
-                        enabled = !isBusy && displayName.trim().isNotEmpty(),
+                        enabled = !isBusy,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()

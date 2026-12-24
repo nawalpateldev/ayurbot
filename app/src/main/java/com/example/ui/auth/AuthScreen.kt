@@ -30,17 +30,19 @@ import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,12 +57,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.ChampagneIvory
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.ScrimDark
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
+import com.example.data.model.PendingSignupDraft
 import com.example.data.model.UserRole
 import com.example.ui.components.AyurImage
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -193,25 +199,46 @@ fun signOutUser(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthScreen(
     selectedPortalRole: UserRole,
     onPortalRoleChange: (UserRole) -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: (PendingSignupDraft?) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Sign In, 1 = Sign Up
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
+            onAuthSuccess = { onAuthSuccess(null) },
             onUnauthenticated = {},
             scope = scope
+        )
+    }
+
+    fun launchGoogleAuth(draft: PendingSignupDraft?) {
+        isLoading = true
+        errorMessage = null
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthSuccess = {
+                isLoading = false
+                onAuthSuccess(draft)
+            },
+            onAuthError = { msg ->
+                isLoading = false
+                errorMessage = msg
+            },
+            scope = scope,
+            onAuthCancelled = { isLoading = false }
         )
     }
 
@@ -250,7 +277,7 @@ fun AuthScreen(
                             Brush.verticalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    Color(0xD9101E17)
+                                    ScrimDark
                                 )
                             )
                         )
@@ -279,7 +306,7 @@ fun AuthScreen(
                         Text(
                             text = "AYURBOT.IN",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color(0xFFF6E6C2),
+                            color = ChampagneIvory,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -287,7 +314,7 @@ fun AuthScreen(
                     Text(
                         text = "Authentic Ayurveda,\nDirect from Regional Vaidhyas",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = Color(0xFFFFFCF6)
+                        color = PureWhite
                     )
                 }
             }
@@ -343,34 +370,19 @@ fun AuthScreen(
                         }
                     }
 
-                    val portalNote = when (selectedPortalRole) {
-                        UserRole.VENDOR -> "Dedicated Partner app for Vaidhyas, organizations & manufacturers. Submit formulations for approval and fulfill orders live."
-                        else -> "Dedicated Storefront app for end users. Browse admin-approved remedies, pay via configurable gateways, track parcels, and review both herbs & Vaidhyas."
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.Top,
-                            modifier = Modifier.padding(12.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.VerifiedUser,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .padding(top = 2.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = portalNote,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
+                    PrimaryTabRow(selectedTabIndex = activeTab) {
+                        Tab(
+                            selected = activeTab == 0,
+                            onClick = { activeTab = 0; errorMessage = null },
+                            text = { Text("Sign In") },
+                            modifier = Modifier.testTag("auth_tab_sign_in")
+                        )
+                        Tab(
+                            selected = activeTab == 1,
+                            onClick = { activeTab = 1; errorMessage = null },
+                            text = { Text("Sign Up") },
+                            modifier = Modifier.testTag("auth_tab_sign_up")
+                        )
                     }
 
                     if (errorMessage != null) {
@@ -388,48 +400,19 @@ fun AuthScreen(
                         }
                     }
 
-                    Button(
-                        onClick = {
-                            isLoading = true
-                            errorMessage = null
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = { isLoading = false }
-                            )
-                        },
-                        enabled = !isLoading,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("google_sign_in_button")
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        } else {
-                            Text(
-                                text = "Sign in with Google",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
+                    if (activeTab == 0) {
+                        SignInTabContent(
+                            isLoading = isLoading,
+                            onGoogleSignIn = { launchGoogleAuth(null) },
+                            onSwitchToSignUp = { activeTab = 1; errorMessage = null }
+                        )
+                    } else {
+                        SignUpTabContent(
+                            isLoading = isLoading,
+                            onSignUpWithDetails = { draft -> launchGoogleAuth(draft) },
+                            onGoogleSignUp = { launchGoogleAuth(null) },
+                            onSwitchToSignIn = { activeTab = 0; errorMessage = null }
+                        )
                     }
 
                     Text(

@@ -18,6 +18,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.model.CartItem
+import com.example.data.model.PendingSignupDraft
 import com.example.data.model.UserRole
 import com.example.data.repository.AyurbotRepository
 import com.example.ui.AyurbotAppShell
@@ -49,6 +50,7 @@ private fun AyurbotRoot() {
     var selectedPortalRole by remember { mutableStateOf(UserRole.CUSTOMER) }
     var showAuthScreen by remember { mutableStateOf(false) }
     var pendingGuestCart by remember { mutableStateOf<List<CartItem>>(emptyList()) }
+    var pendingSignupDraft by remember { mutableStateOf<PendingSignupDraft?>(null) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -82,7 +84,8 @@ private fun AyurbotRoot() {
             AuthScreen(
                 selectedPortalRole = selectedPortalRole,
                 onPortalRoleChange = { selectedPortalRole = it },
-                onAuthSuccess = {
+                onAuthSuccess = { draft ->
+                    pendingSignupDraft = draft
                     pendingGuestCart = guestViewModel.consumeGuestCart()
                     currentUser = Firebase.auth.currentUser
                     showAuthScreen = false
@@ -115,7 +118,8 @@ private fun AyurbotRoot() {
                         AyurbotViewModel(
                             repository = AyurbotRepository(db),
                             currentUserId = uid,
-                            initialRole = selectedPortalRole
+                            initialRole = selectedPortalRole,
+                            initialSignupDraft = pendingSignupDraft
                         )
                     }
                 }

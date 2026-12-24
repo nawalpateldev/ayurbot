@@ -54,16 +54,22 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['userId', 'displayName', 'doshaProfile', 'role', 'accountStatus', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'address', 'city', 'doshaProfile', 'role', 'accountStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'displayName', 'firstName', 'lastName', 'email', 'phone', 'address', 'city', 'state', 'country', 'pincode', 'doshaProfile', 'role', 'accountStatus', 'profileCompleted', 'createdAt', 'updatedAt']) &&
         data.userId is string && isValidId(data.userId) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('firstName' in data) || (data.firstName is string && data.firstName.size() <= 40)) &&
+        (!('lastName' in data) || (data.lastName is string && data.lastName.size() <= 40)) &&
         (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
         (!('phone' in data) || (data.phone is string && data.phone.size() <= 20)) &&
         (!('address' in data) || (data.address is string && data.address.size() <= 250)) &&
         (!('city' in data) || (data.city is string && data.city.size() <= 60)) &&
+        (!('state' in data) || (data.state is string && data.state.size() <= 60)) &&
+        (!('country' in data) || (data.country is string && data.country.size() <= 60)) &&
+        (!('pincode' in data) || (data.pincode is string && data.pincode.size() <= 15)) &&
         data.doshaProfile in ['vata', 'pitta', 'kapha', 'tridosha', 'unspecified'] &&
         data.role in ['customer', 'vendor', 'admin'] &&
         data.accountStatus in ['active', 'suspended'] &&
+        (!('profileCompleted' in data) || data.profileCompleted is bool) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -211,7 +217,7 @@ service cloud.firestore {
           isOwner(userId) &&
           incoming().role in ['customer', 'vendor'] &&
           incoming().accountStatus == existing().accountStatus &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'address', 'city', 'doshaProfile', 'role', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'firstName', 'lastName', 'email', 'phone', 'address', 'city', 'state', 'country', 'pincode', 'doshaProfile', 'role', 'profileCompleted', 'updatedAt'])
         )
       );
       allow delete: if isAdmin() && isValidId(userId);

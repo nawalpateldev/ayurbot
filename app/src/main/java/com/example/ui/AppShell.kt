@@ -65,13 +65,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.UserRole
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.UiState
 import com.example.ui.screens.CartCheckoutScreen
+import com.example.ui.screens.CompleteProfileScreen
 import com.example.ui.screens.OrdersScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.StorefrontScreen
 import com.example.ui.screens.VendorPortalScreen
+import com.example.ui.theme.ChampagneIvory
 import com.example.ui.viewmodel.AyurbotViewModel
 import com.example.ui.viewmodel.MobileAppMode
 
@@ -160,6 +163,21 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
         currentDest = homeDest
     }
 
+    // Enforce required customer signup details (name, mobile no, full address) before customer app usage
+    if (appMode == MobileAppMode.CUSTOMER && profile != null && !profile.hasCompleteCustomerDetails()) {
+        CompleteProfileScreen(
+            profile = profile,
+            role = UserRole.CUSTOMER,
+            isBusy = isBusy,
+            serverError = feedback,
+            onSubmit = viewModel::updateProfile,
+            onSignOut = {
+                signOutUser(credentialManager, scope)
+            }
+        )
+        return
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
@@ -183,7 +201,7 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                                     Icon(
                                         if (appMode == MobileAppMode.VENDOR) Icons.Rounded.Storefront else Icons.Rounded.LocalFlorist,
                                         contentDescription = null,
-                                        tint = Color(0xFFF6E6C2),
+                                        tint = ChampagneIvory,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }

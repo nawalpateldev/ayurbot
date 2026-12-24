@@ -118,15 +118,52 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "",
+    val firstName: String = "",
+    val lastName: String = "",
     val email: String = "",
     val phone: String = "",
     val address: String = "",
     val city: String = "",
+    val state: String = "",
+    val country: String = "India",
+    val pincode: String = "",
     val doshaProfile: String = DoshaType.UNSPECIFIED.key,
     val role: String = UserRole.CUSTOMER.key,
     val accountStatus: String = "active",
+    val profileCompleted: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun hasCompleteCustomerDetails(): Boolean =
+        firstName.trim().isNotEmpty() &&
+            lastName.trim().isNotEmpty() &&
+            phone.trim().length >= 10 &&
+            address.trim().length >= 5 &&
+            city.trim().isNotEmpty() &&
+            state.trim().isNotEmpty() &&
+            country.trim().isNotEmpty() &&
+            pincode.trim().length >= 4
+
+    fun formattedAddress(): String = listOfNotNull(
+        address.trim().takeIf { it.isNotBlank() },
+        city.trim().takeIf { it.isNotBlank() },
+        state.trim().takeIf { it.isNotBlank() },
+        country.trim().takeIf { it.isNotBlank() }
+    ).joinToString(", ").let { base ->
+        val pin = pincode.trim()
+        when {
+            base.isBlank() -> pin
+            pin.isBlank() -> base
+            else -> "$base - $pin"
+        }
+    }
+}
+
+data class PendingSignupDraft(
+    val firstName: String = "",
+    val lastName: String = "",
+    val phone: String = "",
+    val email: String = ""
 )
 
 @Keep

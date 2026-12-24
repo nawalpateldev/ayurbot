@@ -10,6 +10,7 @@ import com.example.data.model.Medicine
 import com.example.data.model.OrderRecord
 import com.example.data.model.OrderStatus
 import com.example.data.model.PaymentGateway
+import com.example.data.model.PendingSignupDraft
 import com.example.data.model.Review
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
@@ -89,7 +90,8 @@ class AyurbotRepository(
 
     suspend fun ensureUserProfile(
         displayNameFallback: String,
-        preferredRole: UserRole
+        preferredRole: UserRole,
+        signupDraft: PendingSignupDraft? = null
     ): Result<UserProfile> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid"
@@ -107,15 +109,30 @@ class AyurbotRepository(
                 preferredRole == UserRole.VENDOR -> UserRole.VENDOR.key
                 else -> UserRole.CUSTOMER.key
             }
-            val name = (auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: displayNameFallback)
+            val fallbackName = (auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: displayNameFallback)
                 .trim().take(80).ifBlank { "Ayurbot Member" }
+            val fallbackParts = fallbackName.split(Regex("\\s+")).filter { it.isNotBlank() }
+            val initialFirst = signupDraft?.firstName?.trim()?.takeIf { it.isNotBlank() }?.take(40)
+                ?: fallbackParts.firstOrNull().orEmpty().take(40)
+            val initialLast = signupDraft?.lastName?.trim()?.takeIf { it.isNotBlank() }?.take(40)
+                ?: fallbackParts.drop(1).joinToString(" ").take(40)
+            val initialPhone = signupDraft?.phone?.trim()?.takeIf { it.isNotBlank() }?.take(20)
+            val name = listOf(initialFirst, initialLast).filter { it.isNotBlank() }.joinToString(" ")
+                .ifBlank { fallbackName }.take(80)
+            val initialEmail = (auth.currentUser?.email?.takeIf { it.isNotBlank() } ?: signupDraft?.email)
+                ?.trim()?.take(120)
             val payload = mapOf(
                 "userId" to uid,
                 "displayName" to name,
-                "email" to auth.currentUser?.email?.take(120),
+                "firstName" to initialFirst.ifBlank { null },
+                "lastName" to initialLast.ifBlank { null },
+                "email" to initialEmail,
+                "phone" to initialPhone,
+                "country" to "India",
                 "doshaProfile" to DoshaType.UNSPECIFIED.key,
                 "role" to safeRole,
                 "accountStatus" to "active",
+                "profileCompleted" to false,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
@@ -125,9 +142,14 @@ class AyurbotRepository(
                     id = uid,
                     userId = uid,
                     displayName = name,
-                    email = auth.currentUser?.email.orEmpty(),
+                    firstName = initialFirst,
+                    lastName = initialLast,
+                    email = initialEmail.orEmpty(),
+                    phone = initialPhone.orEmpty(),
+                    country = "India",
                     role = safeRole,
-                    accountStatus = "active"
+                    accountStatus = "active",
+                    profileCompleted = false
                 )
             )
         } catch (e: CancellationException) {
@@ -139,25 +161,54 @@ class AyurbotRepository(
     }
 
     suspend fun updateUserProfile(
-        displayName: String,
+        firstName: String,
+        lastName: String,
         phone: String,
         address: String,
         city: String,
+        state: String,
+        country: String,
+        pincode: String,
         doshaProfile: DoshaType,
         role: UserRole? = null
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid"
         return try {
-            require(displayName.trim().isNotEmpty()) { "Display name is required" }
+            val cleanFirst = firstName.trim().take(40)
+            val cleanLast = lastName.trim().take(40)
+            val cleanPhone = phone.trim().take(20)
+            val cleanAddress = address.trim().take(250)
+            val cleanCity = city.trim().take(60)
+            val cleanState = state.trim().take(60)
+            val cleanCountry = country.trim().take(60)
+            val cleanPincode = pincode.trim().take(15)
+            val digitsOnlyPhone = cleanPhone.filter { it.isDigit() }
+
+            require(cleanFirst.isNotEmpty()) { "First name is required" }
+            require(cleanLast.isNotEmpty()) { "Last name is required" }
+            require(digitsOnlyPhone.length in 10..15) { "Enter a valid mobile number (10–15 digits)" }
+            require(cleanAddress.length >= 5) { "Street address is required (min 5 characters)" }
+            require(cleanCity.isNotEmpty()) { "City is required" }
+            require(cleanState.isNotEmpty()) { "State is required" }
+            require(cleanCountry.isNotEmpty()) { "Country is required" }
+            require(cleanPincode.length in 4..12) { "Enter a valid pincode / postal code" }
+
+            val fullName = "$cleanFirst $cleanLast".trim().take(80)
             val updates = mutableMapOf<String, Any>(
-                "displayName" to displayName.trim().take(80),
+                "displayName" to fullName,
+                "firstName" to cleanFirst,
+                "lastName" to cleanLast,
+                "phone" to cleanPhone,
+                "address" to cleanAddress,
+                "city" to cleanCity,
+                "state" to cleanState,
+                "country" to cleanCountry,
+                "pincode" to cleanPincode,
                 "doshaProfile" to doshaProfile.key,
+                "profileCompleted" to true,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            if (phone.isNotBlank()) updates["phone"] = phone.trim().take(20)
-            if (address.isNotBlank()) updates["address"] = address.trim().take(250)
-            if (city.isNotBlank()) updates["city"] = city.trim().take(60)
             if (role != null && (role != UserRole.ADMIN || isCurrentUserBootstrappedAdmin())) {
                 updates["role"] = role.key
             }
