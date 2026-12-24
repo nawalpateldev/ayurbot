@@ -1,0 +1,6 @@
+{
+  "name": "Ayurbot",
+  "description": "Multi-vendor Ayurvedic medicine marketplace with verified Vaidhyas, real-time order tracking, configurable payment gateways, dual reviews, and role-based admin & vendor portals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

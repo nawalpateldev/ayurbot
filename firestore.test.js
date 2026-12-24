@@ -1,0 +1,443 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const CUSTOMER_UID = "customer_alice";
+const VENDOR_UID = "vendor_charaka";
+const OTHER_UID = "user_bob";
+const ADMIN_EMAIL = "pyarinawalpatel@gmail.com";
+
+const [emulatorHost, emulatorPortStr] = (
+  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
+).split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+function nowMinus(ms = 1000) {
+  return new Date(Date.now() - ms);
+}
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) {
+    await testEnv.cleanup();
+  }
+});
+
+beforeEach(async () => {
+  if (testEnv) {
+    await testEnv.clearFirestore();
+  }
+});
+
+test("Unauthenticated users cannot read or write any collection", async () => {
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  await assertFails(
+    unauth.collection("medicines").where("approvalStatus", "==", "approved").where("vendorApprovalStatus", "==", "approved").get()
+  );
+  await assertFails(
+    unauth.collection("vendors").where("approvalStatus", "==", "approved").get()
+  );
+  await assertFails(unauth.collection("users").doc(CUSTOMER_UID).get());
+  await assertFails(unauth.collection("payment_gateways").get());
+});
+
+test("User profile isolation and prevention of admin role escalation", async () => {
+  const aliceDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const ts = nowMinus(2000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(CUSTOMER_UID).set({
+      userId: CUSTOMER_UID,
+      displayName: "Alice Sharma",
+      email: "alice@example.com",
+      doshaProfile: "pitta",
+      role: "customer",
+      accountStatus: "active",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Reject self-escalation to admin
+  await assertFails(
+    bobDb.collection("users").doc(OTHER_UID).set({
+      userId: OTHER_UID,
+      displayName: "Mallory",
+      doshaProfile: "vata",
+      role: "admin",
+      accountStatus: "active",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Reject cross-user PII read
+  await assertFails(bobDb.collection("users").doc(CUSTOMER_UID).get());
+
+  // Reject role upgrade to admin on update
+  await assertFails(
+    aliceDb.collection("users").doc(CUSTOMER_UID).update({
+      role: "admin",
+      updatedAt: nowMinus(500),
+    })
+  );
+
+  // Reject switching role to vendor works
+  await assertSucceeds(
+    aliceDb.collection("users").doc(CUSTOMER_UID).update({
+      role: "vendor",
+      city: "Jaipur",
+      updatedAt: nowMinus(500),
+    })
+  );
+});
+
+test("Unverified email claiming admin email is denied", async () => {
+  const spoofedDb = testEnv
+    .authenticatedContext("spoof_uid", { email: ADMIN_EMAIL, email_verified: false })
+    .firestore();
+  const ts = nowMinus(2000);
+
+  await assertFails(
+    spoofedDb.collection("payment_gateways").doc("gw_spoof").set({
+      code: "spoofpay",
+      displayName: "Spoof Pay",
+      providerType: "card_upi",
+      enabled: true,
+      mode: "sandbox",
+      feePercent: 0,
+      sortOrder: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+
+test("Vendor approval and medicine visibility workflow", async () => {
+  const vendorDb = testEnv.authenticatedContext(VENDOR_UID).firestore();
+  const customerDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const adminDb = testEnv
+    .authenticatedContext("admin_uid", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const ts = nowMinus(5000);
+
+  // Vendor cannot self-approve
+  await assertFails(
+    vendorDb.collection("vendors").doc("vendor_1").set({
+      ownerUserId: VENDOR_UID,
+      name: "Vaidhya Charaka Heritage",
+      vendorType: "vaidhya",
+      specialty: "Rasayana & Immunity",
+      region: "Kerala",
+      licenseNumber: "AYUSH-KL-1042",
+      imageKey: "clinic",
+      approvalStatus: "approved",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Vendor registers as pending
+  await assertSucceeds(
+    vendorDb.collection("vendors").doc("vendor_1").set({
+      ownerUserId: VENDOR_UID,
+      name: "Vaidhya Charaka Heritage",
+      vendorType: "vaidhya",
+      specialty: "Rasayana & Immunity",
+      region: "Kerala",
+      licenseNumber: "AYUSH-KL-1042",
+      imageKey: "clinic",
+      approvalStatus: "pending",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Customer cannot read pending vendor
+  await assertFails(customerDb.collection("vendors").doc("vendor_1").get());
+
+  // Vendor adds pending medicine
+  await assertSucceeds(
+    vendorDb.collection("medicines").doc("med_1").set({
+      vendorId: "vendor_1",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya Charaka Heritage",
+      vendorType: "vaidhya",
+      name: "Ashwagandha Rasayana",
+      category: "rasayana",
+      doshaSuitability: "vata",
+      description: "Traditional adaptogenic rejuvenative root formulation.",
+      priceInr: 499,
+      stockQty: 25,
+      unitLabel: "100g Glass Jar",
+      imageKey: "churna",
+      approvalStatus: "pending",
+      vendorApprovalStatus: "pending",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Vendor cannot self-approve medicine
+  await assertFails(
+    vendorDb.collection("medicines").doc("med_1").update({
+      approvalStatus: "approved",
+      updatedAt: nowMinus(500),
+    })
+  );
+
+  // Customer cannot read pending medicine
+  await assertFails(customerDb.collection("medicines").doc("med_1").get());
+
+  // Admin approves vendor and medicine
+  await assertSucceeds(
+    adminDb.collection("vendors").doc("vendor_1").update({
+      approvalStatus: "approved",
+      updatedAt: nowMinus(1000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("medicines").doc("med_1").update({
+      approvalStatus: "approved",
+      vendorApprovalStatus: "approved",
+      updatedAt: nowMinus(1000),
+    })
+  );
+
+  // Customer can now query approved medicines & vendors
+  await assertSucceeds(
+    customerDb
+      .collection("medicines")
+      .where("approvalStatus", "==", "approved")
+      .where("vendorApprovalStatus", "==", "approved")
+      .get()
+  );
+  await assertSucceeds(
+    customerDb.collection("vendors").where("approvalStatus", "==", "approved").get()
+  );
+
+  // Unfiltered medicine list rejected for customers
+  await assertFails(customerDb.collection("medicines").get());
+});
+
+test("Configurable payment gateways managed exclusively by admin", async () => {
+  const customerDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const adminDb = testEnv
+    .authenticatedContext("admin_uid", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const ts = nowMinus(3000);
+
+  await assertSucceeds(
+    adminDb.collection("payment_gateways").doc("gw_razorpay").set({
+      code: "razorpay",
+      displayName: "Razorpay UPI & Cards",
+      providerType: "card_upi",
+      enabled: true,
+      mode: "sandbox",
+      merchantKeyHint: "rzp_test_••••91a",
+      feePercent: 1.5,
+      sortOrder: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("payment_gateways").doc("gw_disabled").set({
+      code: "old_wallet",
+      displayName: "Legacy Wallet",
+      providerType: "wallet",
+      enabled: false,
+      mode: "sandbox",
+      feePercent: 0,
+      sortOrder: 9,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Customers can list enabled gateways only
+  await assertSucceeds(
+    customerDb.collection("payment_gateways").where("enabled", "==", true).get()
+  );
+  await assertFails(customerDb.collection("payment_gateways").get());
+  await assertFails(customerDb.collection("payment_gateways").doc("gw_disabled").get());
+
+  // Customer cannot modify gateways
+  await assertFails(
+    customerDb.collection("payment_gateways").doc("gw_razorpay").update({
+      enabled: false,
+      updatedAt: nowMinus(500),
+    })
+  );
+});
+
+test("Orders isolation, terminal locking, and cart scoping", async () => {
+  const customerDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const vendorDb = testEnv.authenticatedContext(VENDOR_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const ts = nowMinus(4000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("medicines").doc("med_1").set({
+      vendorId: "vendor_1",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya Charaka",
+      vendorType: "vaidhya",
+      name: "Triphala Churna",
+      category: "churna",
+      doshaSuitability: "tridosha",
+      description: "Digestive rasayana powder.",
+      priceInr: 250,
+      stockQty: 10,
+      unitLabel: "100g",
+      imageKey: "churna",
+      approvalStatus: "approved",
+      vendorApprovalStatus: "approved",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  // Cart item scoped to owner
+  await assertSucceeds(
+    customerDb.collection("users").doc(CUSTOMER_UID).collection("cart").doc("med_1").set({
+      medicineId: "med_1",
+      medicineName: "Triphala Churna",
+      vendorId: "vendor_1",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya Charaka",
+      unitPriceInr: 250,
+      unitLabel: "100g",
+      imageKey: "churna",
+      quantity: 2,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(otherDb.collection("users").doc(CUSTOMER_UID).collection("cart").get());
+
+  // Customer creates order
+  await assertSucceeds(
+    customerDb.collection("orders").doc("ord_1").set({
+      customerUserId: CUSTOMER_UID,
+      customerName: "Alice Sharma",
+      shippingAddress: "14 Neem Grove, Pune 411001",
+      vendorId: "vendor_1",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya Charaka",
+      medicineId: "med_1",
+      medicineName: "Triphala Churna",
+      quantity: 2,
+      unitPriceInr: 250,
+      gatewayFeeInr: 7.5,
+      totalInr: 507.5,
+      paymentGatewayCode: "razorpay",
+      paymentGatewayName: "Razorpay UPI & Cards",
+      paymentStatus: "paid",
+      paymentReference: "PAY-RZP-1001",
+      orderStatus: "placed",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Other user cannot read order
+  await assertFails(otherDb.collection("orders").doc("ord_1").get());
+
+  // Vendor updates status to delivered
+  await assertSucceeds(
+    vendorDb.collection("orders").doc("ord_1").update({
+      orderStatus: "delivered",
+      trackingNote: "Delivered by courier.",
+      updatedAt: nowMinus(500),
+    })
+  );
+
+  // Terminal state lock: vendor cannot alter delivered order
+  await assertFails(
+    vendorDb.collection("orders").doc("ord_1").update({
+      orderStatus: "cancelled",
+      updatedAt: nowMinus(200),
+    })
+  );
+});
+
+test("Dual reviews for medicines and vendors enforce ownership and bounds", async () => {
+  const customerDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const ts = nowMinus(2000);
+
+  await assertSucceeds(
+    customerDb.collection("reviews").doc("rev_med_1").set({
+      targetType: "medicine",
+      targetId: "med_1",
+      targetName: "Triphala Churna",
+      authorUserId: CUSTOMER_UID,
+      authorName: "Alice Sharma",
+      rating: 5,
+      comment: "Very fresh and balanced aroma.",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    customerDb.collection("reviews").doc("rev_vendor_1").set({
+      targetType: "vendor",
+      targetId: "vendor_1",
+      targetName: "Vaidhya Charaka",
+      authorUserId: CUSTOMER_UID,
+      authorName: "Alice Sharma",
+      rating: 5,
+      comment: "Authentic packaging and prompt dispatch.",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Invalid rating rejected
+  await assertFails(
+    customerDb.collection("reviews").doc("rev_bad").set({
+      targetType: "medicine",
+      targetId: "med_1",
+      targetName: "Triphala Churna",
+      authorUserId: CUSTOMER_UID,
+      authorName: "Alice Sharma",
+      rating: 6,
+      comment: "Out of bounds rating.",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Other user cannot edit Alice's review
+  await assertFails(
+    otherDb.collection("reviews").doc("rev_med_1").update({
+      rating: 1,
+      comment: "Tampered",
+      updatedAt: nowMinus(200),
+    })
+  );
+
+  // Filtered query by targetType succeeds
+  await assertSucceeds(
+    otherDb.collection("reviews").where("targetType", "==", "medicine").get()
+  );
+});

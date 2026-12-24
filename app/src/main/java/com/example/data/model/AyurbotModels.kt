@@ -1,0 +1,261 @@
+package com.example.data.model
+
+import androidx.annotation.DrawableRes
+import androidx.annotation.Keep
+import com.example.R
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+const val BOOTSTRAPPED_ADMIN_EMAIL = "pyarinawalpatel@gmail.com"
+
+enum class UserRole(val key: String, val label: String) {
+    CUSTOMER("customer", "Customer"),
+    VENDOR("vendor", "Vaidhya / Vendor"),
+    ADMIN("admin", "Admin");
+
+    companion object {
+        fun fromKey(raw: String?): UserRole =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: CUSTOMER
+    }
+}
+
+enum class VendorType(val key: String, val label: String) {
+    VAIDHYA("vaidhya", "Vaidhya"),
+    ORGANIZATION("organization", "Organization"),
+    MANUFACTURER("manufacturer", "Manufacturer");
+
+    companion object {
+        fun fromKey(raw: String?): VendorType =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: VAIDHYA
+    }
+}
+
+enum class ApprovalStatus(val key: String, val label: String) {
+    PENDING("pending", "Pending Approval"),
+    APPROVED("approved", "Approved"),
+    REJECTED("rejected", "Rejected"),
+    SUSPENDED("suspended", "Suspended");
+
+    companion object {
+        fun fromKey(raw: String?): ApprovalStatus =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: PENDING
+    }
+}
+
+enum class MedicineCategory(val key: String, val label: String) {
+    CHURNA("churna", "Churna"),
+    RASAYANA("rasayana", "Rasayana"),
+    TAILA("taila", "Taila"),
+    KWATHA("kwatha", "Kwatha"),
+    VATI("vati", "Vati"),
+    ASAVA("asava", "Asava");
+
+    companion object {
+        fun fromKey(raw: String?): MedicineCategory =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: CHURNA
+    }
+}
+
+enum class DoshaType(val key: String, val label: String) {
+    VATA("vata", "Vata"),
+    PITTA("pitta", "Pitta"),
+    KAPHA("kapha", "Kapha"),
+    TRIDOSHA("tridosha", "Tridosha"),
+    UNSPECIFIED("unspecified", "Unspecified");
+
+    companion object {
+        fun fromKey(raw: String?): DoshaType =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: TRIDOSHA
+    }
+}
+
+enum class OrderStatus(val key: String, val label: String, val stepIndex: Int) {
+    PLACED("placed", "Placed", 0),
+    CONFIRMED("confirmed", "Confirmed", 1),
+    PACKED("packed", "Packed", 2),
+    SHIPPED("shipped", "Shipped", 3),
+    OUT_FOR_DELIVERY("out_for_delivery", "Out for Delivery", 4),
+    DELIVERED("delivered", "Delivered", 5),
+    CANCELLED("cancelled", "Cancelled", -1);
+
+    companion object {
+        val pipeline: List<OrderStatus> = listOf(
+            PLACED, CONFIRMED, PACKED, SHIPPED, OUT_FOR_DELIVERY, DELIVERED
+        )
+
+        fun fromKey(raw: String?): OrderStatus =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: PLACED
+    }
+}
+
+enum class GatewayProviderType(val key: String, val label: String) {
+    CARD_UPI("card_upi", "Cards & UPI"),
+    INTERNATIONAL("international", "Global Cards"),
+    WALLET("wallet", "Digital Wallet"),
+    COD("cod", "Cash on Delivery"),
+    BANK_TRANSFER("bank_transfer", "NetBanking / NEFT");
+
+    companion object {
+        fun fromKey(raw: String?): GatewayProviderType =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: CARD_UPI
+    }
+}
+
+@DrawableRes
+fun resolveAyurDrawable(imageKey: String?): Int = when (imageKey?.lowercase()) {
+    "tonic" -> R.drawable.img_med_herbal_tonic
+    "churna" -> R.drawable.img_med_churna_jar
+    "clinic" -> R.drawable.img_vaidhya_clinic
+    "hero" -> R.drawable.img_hero_ayurveda
+    else -> R.drawable.img_med_churna_jar
+}
+
+@Keep
+@IgnoreExtraProperties
+data class UserProfile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val address: String = "",
+    val city: String = "",
+    val doshaProfile: String = DoshaType.UNSPECIFIED.key,
+    val role: String = UserRole.CUSTOMER.key,
+    val accountStatus: String = "active",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Vendor(
+    @DocumentId val id: String = "",
+    val ownerUserId: String = "",
+    val name: String = "",
+    val vendorType: String = VendorType.VAIDHYA.key,
+    val specialty: String = "",
+    val region: String = "",
+    val licenseNumber: String = "",
+    val bio: String = "",
+    val imageKey: String = "clinic",
+    val approvalStatus: String = ApprovalStatus.PENDING.key,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Medicine(
+    @DocumentId val id: String = "",
+    val vendorId: String = "",
+    val vendorOwnerUid: String = "",
+    val vendorName: String = "",
+    val vendorType: String = VendorType.VAIDHYA.key,
+    val name: String = "",
+    val category: String = MedicineCategory.CHURNA.key,
+    val doshaSuitability: String = DoshaType.TRIDOSHA.key,
+    val description: String = "",
+    val ingredients: String = "",
+    val dosage: String = "",
+    val priceInr: Double = 0.0,
+    val stockQty: Long = 0L,
+    val unitLabel: String = "100g Jar",
+    val imageKey: String = "churna",
+    val approvalStatus: String = ApprovalStatus.PENDING.key,
+    val vendorApprovalStatus: String = ApprovalStatus.PENDING.key,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentGateway(
+    @DocumentId val id: String = "",
+    val code: String = "",
+    val displayName: String = "",
+    val providerType: String = GatewayProviderType.CARD_UPI.key,
+    val enabled: Boolean = true,
+    val mode: String = "sandbox",
+    val merchantKeyHint: String = "",
+    val feePercent: Double = 0.0,
+    val instructions: String = "",
+    val sortOrder: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class OrderRecord(
+    @DocumentId val id: String = "",
+    val customerUserId: String = "",
+    val customerName: String = "",
+    val shippingAddress: String = "",
+    val contactPhone: String = "",
+    val vendorId: String = "",
+    val vendorOwnerUid: String = "",
+    val vendorName: String = "",
+    val medicineId: String = "",
+    val medicineName: String = "",
+    val quantity: Long = 1L,
+    val unitPriceInr: Double = 0.0,
+    val gatewayFeeInr: Double = 0.0,
+    val totalInr: Double = 0.0,
+    val paymentGatewayCode: String = "",
+    val paymentGatewayName: String = "",
+    val paymentStatus: String = "pending",
+    val paymentReference: String = "",
+    val orderStatus: String = OrderStatus.PLACED.key,
+    val trackingNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Review(
+    @DocumentId val id: String = "",
+    val targetType: String = "medicine",
+    val targetId: String = "",
+    val targetName: String = "",
+    val authorUserId: String = "",
+    val authorName: String = "",
+    val rating: Long = 5L,
+    val comment: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CartItem(
+    @DocumentId val id: String = "",
+    val medicineId: String = "",
+    val medicineName: String = "",
+    val vendorId: String = "",
+    val vendorOwnerUid: String = "",
+    val vendorName: String = "",
+    val unitPriceInr: Double = 0.0,
+    val unitLabel: String = "",
+    val imageKey: String = "churna",
+    val quantity: Long = 1L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class RatingSummary(
+    val average: Double = 0.0,
+    val count: Int = 0
+)
+
+fun List<Review>.ratingFor(targetType: String, targetId: String): RatingSummary {
+    val matching = filter { it.targetType == targetType && it.targetId == targetId }
+    if (matching.isEmpty()) return RatingSummary()
+    return RatingSummary(
+        average = matching.map { it.rating.toDouble() }.average(),
+        count = matching.size
+    )
+}

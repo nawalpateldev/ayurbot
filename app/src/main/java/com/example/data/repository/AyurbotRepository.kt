@@ -1,0 +1,1145 @@
+package com.example.data.repository
+
+import android.content.Context
+import com.example.R
+import com.example.data.model.ApprovalStatus
+import com.example.data.model.BOOTSTRAPPED_ADMIN_EMAIL
+import com.example.data.model.CartItem
+import com.example.data.model.DoshaType
+import com.example.data.model.Medicine
+import com.example.data.model.OrderRecord
+import com.example.data.model.OrderStatus
+import com.example.data.model.PaymentGateway
+import com.example.data.model.Review
+import com.example.data.model.UserProfile
+import com.example.data.model.UserRole
+import com.example.data.model.Vendor
+import com.example.data.payment.PaymentGatewayRegistry
+import com.example.data.payment.PaymentRequest
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import kotlin.math.roundToInt
+
+class AyurbotRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth,
+    val paymentRegistry: PaymentGatewayRegistry = PaymentGatewayRegistry()
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid
+            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+
+    fun isCurrentUserBootstrappedAdmin(): Boolean {
+        val user = auth.currentUser ?: return false
+        return user.isEmailVerified && user.email.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)
+    }
+
+    private fun <T> Flow<T>.logFirestoreErrors(
+        uid: String,
+        op: OperationType,
+        path: String
+    ): Flow<T> = catch { error ->
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (firestoreError == null && error is CancellationException) throw error
+        val exceptionToLog = firestoreError ?: (error as? Exception)
+        if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+            handleFirestoreError(exceptionToLog, op, path)
+        }
+        throw error
+    }
+
+    // =========================================================================
+    // User Profile & Auth Role Management
+    // =========================================================================
+
+    fun observeUserProfile(userId: String): Flow<UserProfile?> = flow {
+        val path = "users/$userId"
+        emitAll(
+            db.collection("users").document(userId)
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else null
+                }
+                .logFirestoreErrors(userId, OperationType.GET, path)
+        )
+    }
+
+    suspend fun ensureUserProfile(
+        displayNameFallback: String,
+        preferredRole: UserRole
+    ): Result<UserProfile> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = "users/$uid"
+        return try {
+            val docRef = db.collection("users").document(uid)
+            val snap = docRef.get().await()
+            val isAdminEmail = isCurrentUserBootstrappedAdmin()
+            if (snap.exists()) {
+                val existing = snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: UserProfile(userId = uid, displayName = displayNameFallback)
+                return Result.success(existing)
+            }
+            val safeRole = when {
+                isAdminEmail -> UserRole.ADMIN.key
+                preferredRole == UserRole.VENDOR -> UserRole.VENDOR.key
+                else -> UserRole.CUSTOMER.key
+            }
+            val name = (auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: displayNameFallback)
+                .trim().take(80).ifBlank { "Ayurbot Member" }
+            val payload = mapOf(
+                "userId" to uid,
+                "displayName" to name,
+                "email" to auth.currentUser?.email?.take(120),
+                "doshaProfile" to DoshaType.UNSPECIFIED.key,
+                "role" to safeRole,
+                "accountStatus" to "active",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            docRef.set(payload).await()
+            Result.success(
+                UserProfile(
+                    id = uid,
+                    userId = uid,
+                    displayName = name,
+                    email = auth.currentUser?.email.orEmpty(),
+                    role = safeRole,
+                    accountStatus = "active"
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateUserProfile(
+        displayName: String,
+        phone: String,
+        address: String,
+        city: String,
+        doshaProfile: DoshaType,
+        role: UserRole? = null
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = "users/$uid"
+        return try {
+            require(displayName.trim().isNotEmpty()) { "Display name is required" }
+            val updates = mutableMapOf<String, Any>(
+                "displayName" to displayName.trim().take(80),
+                "doshaProfile" to doshaProfile.key,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (phone.isNotBlank()) updates["phone"] = phone.trim().take(20)
+            if (address.isNotBlank()) updates["address"] = address.trim().take(250)
+            if (city.isNotBlank()) updates["city"] = city.trim().take(60)
+            if (role != null && (role != UserRole.ADMIN || isCurrentUserBootstrappedAdmin())) {
+                updates["role"] = role.key
+            }
+            db.collection("users").document(uid).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // =========================================================================
+    // Storefront Observers (ONLY Approved Vendors & Approved Medicines!)
+    // =========================================================================
+
+    fun observeApprovedVendors(userId: String): Flow<List<Vendor>> = flow {
+        emitAll(
+            db.collection("vendors")
+                .whereEqualTo("approvalStatus", ApprovalStatus.APPROVED.key)
+                .snapshots()
+                .map { snap -> snap.toObjects(Vendor::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .logFirestoreErrors(userId, OperationType.LIST, "vendors")
+        )
+    }
+
+    fun observeApprovedMedicines(userId: String): Flow<List<Medicine>> = flow {
+        emitAll(
+            db.collection("medicines")
+                .whereEqualTo("approvalStatus", ApprovalStatus.APPROVED.key)
+                .whereEqualTo("vendorApprovalStatus", ApprovalStatus.APPROVED.key)
+                .snapshots()
+                .map { snap -> snap.toObjects(Medicine::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .logFirestoreErrors(userId, OperationType.LIST, "medicines")
+        )
+    }
+
+    fun observeEnabledGateways(userId: String): Flow<List<PaymentGateway>> = flow {
+        emitAll(
+            db.collection("payment_gateways")
+                .whereEqualTo("enabled", true)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PaymentGateway::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.sortOrder }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, "payment_gateways")
+        )
+    }
+
+    fun observeReviewsByType(userId: String, targetType: String): Flow<List<Review>> = flow {
+        emitAll(
+            db.collection("reviews")
+                .whereEqualTo("targetType", targetType)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(Review::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, "reviews")
+        )
+    }
+
+    // =========================================================================
+    // Customer Cart & Multi-Vendor Orders
+    // =========================================================================
+
+    fun observeCart(userId: String): Flow<List<CartItem>> = flow {
+        val path = "users/$userId/cart"
+        emitAll(
+            db.collection("users").document(userId).collection("cart")
+                .snapshots()
+                .map { snap -> snap.toObjects(CartItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .logFirestoreErrors(userId, OperationType.LIST, path)
+        )
+    }
+
+    suspend fun addToCart(medicine: Medicine, deltaQty: Int = 1): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = "users/$uid/cart/${medicine.id}"
+        return try {
+            require(medicine.id.isNotBlank()) { "Medicine ID missing" }
+            val ref = db.collection("users").document(uid).collection("cart").document(medicine.id)
+            val snap = ref.get().await()
+            if (snap.exists()) {
+                val current = (snap.getLong("quantity") ?: 1L).toInt()
+                val next = (current + deltaQty).coerceIn(1, 50)
+                ref.update(
+                    mapOf(
+                        "quantity" to next.toLong(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                val payload = mapOf(
+                    "medicineId" to medicine.id,
+                    "medicineName" to medicine.name.take(100),
+                    "vendorId" to medicine.vendorId,
+                    "vendorOwnerUid" to medicine.vendorOwnerUid,
+                    "vendorName" to medicine.vendorName.take(100),
+                    "unitPriceInr" to medicine.priceInr,
+                    "unitLabel" to medicine.unitLabel.take(30),
+                    "imageKey" to medicine.imageKey.take(40),
+                    "quantity" to deltaQty.coerceIn(1, 50).toLong(),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                ref.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCartQuantity(medicineId: String, newQty: Int): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = "users/$uid/cart/$medicineId"
+        return try {
+            val ref = db.collection("users").document(uid).collection("cart").document(medicineId)
+            if (newQty <= 0) {
+                ref.delete().await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "quantity" to newQty.coerceIn(1, 50).toLong(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun placeOrdersFromCart(
+        cartItems: List<CartItem>,
+        gateway: PaymentGateway,
+        customerName: String,
+        shippingAddress: String,
+        contactPhone: String
+    ): Result<Int> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        return try {
+            require(cartItems.isNotEmpty()) { "Cart is empty" }
+            require(shippingAddress.trim().length >= 5) { "Please enter a full delivery address (min 5 chars)" }
+            val batch = db.batch()
+            val safeCustomerName = customerName.trim().take(80).ifBlank { "Ayurbot Customer" }
+
+            for (item in cartItems) {
+                val subtotal = ((item.unitPriceInr * item.quantity) * 100.0).roundToInt() / 100.0
+                val quote = paymentRegistry.calculateQuote(subtotal, gateway)
+                val execResult = paymentRegistry.process(
+                    PaymentRequest(gateway = gateway, subtotalInr = subtotal, customerName = safeCustomerName)
+                )
+                val orderRef = db.collection("orders").document()
+                val orderData = mapOf(
+                    "customerUserId" to uid,
+                    "customerName" to safeCustomerName,
+                    "shippingAddress" to shippingAddress.trim().take(250),
+                    "contactPhone" to contactPhone.trim().take(20).ifBlank { null },
+                    "vendorId" to item.vendorId,
+                    "vendorOwnerUid" to item.vendorOwnerUid,
+                    "vendorName" to item.vendorName.take(100),
+                    "medicineId" to item.medicineId,
+                    "medicineName" to item.medicineName.take(100),
+                    "quantity" to item.quantity.coerceIn(1L, 50L),
+                    "unitPriceInr" to item.unitPriceInr,
+                    "gatewayFeeInr" to quote.feeInr,
+                    "totalInr" to quote.totalInr,
+                    "paymentGatewayCode" to gateway.code,
+                    "paymentGatewayName" to gateway.displayName.take(80),
+                    "paymentStatus" to execResult.paymentStatus,
+                    "paymentReference" to execResult.referenceId,
+                    "orderStatus" to OrderStatus.PLACED.key,
+                    "trackingNote" to execResult.note.take(240),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+                batch.set(orderRef, orderData)
+
+                val cartRef = db.collection("users").document(uid).collection("cart").document(item.medicineId)
+                batch.delete(cartRef)
+            }
+            batch.commit().await()
+            Result.success(cartItems.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, "orders")
+            Result.failure(e)
+        }
+    }
+
+    fun observeCustomerOrders(userId: String): Flow<List<OrderRecord>> = flow {
+        emitAll(
+            db.collection("orders")
+                .whereEqualTo("customerUserId", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(OrderRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, "orders")
+        )
+    }
+
+    suspend fun cancelOrderByCustomer(orderId: String, reason: String): Result<Unit> {
+        val path = "orders/$orderId"
+        return try {
+            requireUserId()
+            db.collection("orders").document(orderId).update(
+                mapOf(
+                    "orderStatus" to OrderStatus.CANCELLED.key,
+                    "trackingNote" to reason.trim().take(240).ifBlank { "Cancelled by customer." },
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // =========================================================================
+    // Dual Rating & Review System (Medicines AND Vaidhyas/Organizations)
+    // =========================================================================
+
+    suspend fun submitReview(
+        targetType: String,
+        targetId: String,
+        targetName: String,
+        rating: Int,
+        comment: String,
+        authorName: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val docRef = db.collection("reviews").document()
+        return try {
+            require(targetType == "medicine" || targetType == "vendor") { "Invalid review target" }
+            require(rating in 1..5) { "Rating must be between 1 and 5" }
+            require(comment.trim().length >= 3) { "Please write at least 3 characters" }
+            val payload = mapOf(
+                "targetType" to targetType,
+                "targetId" to targetId,
+                "targetName" to targetName.trim().take(100),
+                "authorUserId" to uid,
+                "authorName" to authorName.trim().take(80).ifBlank { "Verified Buyer" },
+                "rating" to rating.toLong(),
+                "comment" to comment.trim().take(500),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    // =========================================================================
+    // Vendor / Vaidhya / Organization Portal (Strict Pending Moderation!)
+    // =========================================================================
+
+    fun observeMyVendors(userId: String): Flow<List<Vendor>> = flow {
+        emitAll(
+            db.collection("vendors")
+                .whereEqualTo("ownerUserId", userId)
+                .snapshots()
+                .map { snap -> snap.toObjects(Vendor::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .logFirestoreErrors(userId, OperationType.LIST, "vendors")
+        )
+    }
+
+    fun observeMyMedicines(userId: String): Flow<List<Medicine>> = flow {
+        emitAll(
+            db.collection("medicines")
+                .whereEqualTo("vendorOwnerUid", userId)
+                .snapshots()
+                .map { snap -> snap.toObjects(Medicine::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .logFirestoreErrors(userId, OperationType.LIST, "medicines")
+        )
+    }
+
+    fun observeVendorOrders(userId: String): Flow<List<OrderRecord>> = flow {
+        emitAll(
+            db.collection("orders")
+                .whereEqualTo("vendorOwnerUid", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(OrderRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, "orders")
+        )
+    }
+
+    suspend fun registerVendor(
+        name: String,
+        vendorType: String,
+        specialty: String,
+        region: String,
+        licenseNumber: String,
+        bio: String,
+        imageKey: String = "clinic"
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val docRef = db.collection("vendors").document()
+        return try {
+            require(name.trim().length >= 2) { "Store/Vaidhya name required" }
+            require(specialty.trim().length >= 2) { "Specialty required" }
+            require(region.trim().length >= 2) { "Region required" }
+            require(licenseNumber.trim().length >= 2) { "AYUSH / registration license required" }
+            val payload = mapOf(
+                "ownerUserId" to uid,
+                "name" to name.trim().take(100),
+                "vendorType" to vendorType,
+                "specialty" to specialty.trim().take(100),
+                "region" to region.trim().take(80),
+                "licenseNumber" to licenseNumber.trim().take(60),
+                "bio" to bio.trim().take(500).ifBlank { null },
+                "imageKey" to imageKey,
+                // Always starts in pending moderation until admin approves
+                "approvalStatus" to ApprovalStatus.PENDING.key,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveVendorMedicine(
+        vendor: Vendor,
+        existingMedicineId: String?,
+        name: String,
+        category: String,
+        doshaSuitability: String,
+        description: String,
+        ingredients: String,
+        dosage: String,
+        priceInr: Double,
+        stockQty: Long,
+        unitLabel: String,
+        imageKey: String
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val docRef = if (existingMedicineId.isNullOrBlank()) {
+            db.collection("medicines").document()
+        } else {
+            db.collection("medicines").document(existingMedicineId)
+        }
+        return try {
+            require(name.trim().length >= 2) { "Medicine name required" }
+            require(description.trim().length >= 5) { "Description must be at least 5 characters" }
+            require(priceInr > 0 && priceInr <= 100000) { "Enter a valid price in INR" }
+            require(stockQty in 0..100000) { "Enter a valid stock count" }
+
+            if (existingMedicineId.isNullOrBlank()) {
+                val payload = mapOf(
+                    "vendorId" to vendor.id,
+                    "vendorOwnerUid" to uid,
+                    "vendorName" to vendor.name.take(100),
+                    "vendorType" to vendor.vendorType,
+                    "name" to name.trim().take(100),
+                    "category" to category,
+                    "doshaSuitability" to doshaSuitability,
+                    "description" to description.trim().take(600),
+                    "ingredients" to ingredients.trim().take(300).ifBlank { null },
+                    "dosage" to dosage.trim().take(200).ifBlank { null },
+                    "priceInr" to priceInr,
+                    "stockQty" to stockQty,
+                    "unitLabel" to unitLabel.trim().take(30).ifBlank { "100g Jar" },
+                    "imageKey" to imageKey,
+                    // Newly added medicines strictly start pending admin approval
+                    "approvalStatus" to ApprovalStatus.PENDING.key,
+                    "vendorApprovalStatus" to vendor.approvalStatus,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+                docRef.set(payload).await()
+            } else {
+                val updates = mutableMapOf<String, Any>(
+                    "name" to name.trim().take(100),
+                    "category" to category,
+                    "doshaSuitability" to doshaSuitability,
+                    "description" to description.trim().take(600),
+                    "priceInr" to priceInr,
+                    "stockQty" to stockQty,
+                    "unitLabel" to unitLabel.trim().take(30).ifBlank { "100g Jar" },
+                    "imageKey" to imageKey,
+                    // Any vendor edit returns medicine to pending for admin re-approval
+                    "approvalStatus" to ApprovalStatus.PENDING.key,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (ingredients.isNotBlank()) updates["ingredients"] = ingredients.trim().take(300)
+                if (dosage.isNotBlank()) updates["dosage"] = dosage.trim().take(200)
+                docRef.update(updates).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteMedicine(medicineId: String): Result<Unit> {
+        val path = "medicines/$medicineId"
+        return try {
+            requireUserId()
+            db.collection("medicines").document(medicineId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateOrderTracking(
+        orderId: String,
+        newStatus: OrderStatus,
+        trackingNote: String,
+        paymentStatus: String? = null
+    ): Result<Unit> {
+        val path = "orders/$orderId"
+        return try {
+            requireUserId()
+            val updates = mutableMapOf<String, Any>(
+                "orderStatus" to newStatus.key,
+                "trackingNote" to trackingNote.trim().take(240).ifBlank { "Updated to ${newStatus.label}" },
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!paymentStatus.isNullOrBlank()) updates["paymentStatus"] = paymentStatus
+            db.collection("orders").document(orderId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // =========================================================================
+    // Admin Moderation, Analytics, User Directory & Dynamic Gateway Config
+    // =========================================================================
+
+    fun observeAllVendorsAdmin(userId: String): Flow<List<Vendor>> = flow {
+        emitAll(
+            db.collection("vendors")
+                .snapshots()
+                .map { snap -> snap.toObjects(Vendor::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .logFirestoreErrors(userId, OperationType.LIST, "vendors")
+        )
+    }
+
+    fun observeAllMedicinesAdmin(userId: String): Flow<List<Medicine>> = flow {
+        emitAll(
+            db.collection("medicines")
+                .snapshots()
+                .map { snap -> snap.toObjects(Medicine::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .logFirestoreErrors(userId, OperationType.LIST, "medicines")
+        )
+    }
+
+    fun observeAllOrdersAdmin(userId: String): Flow<List<OrderRecord>> = flow {
+        emitAll(
+            db.collection("orders")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(OrderRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, "orders")
+        )
+    }
+
+    fun observeAllUsersAdmin(userId: String): Flow<List<UserProfile>> = flow {
+        emitAll(
+            db.collection("users")
+                .snapshots()
+                .map { snap -> snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .logFirestoreErrors(userId, OperationType.LIST, "users")
+        )
+    }
+
+    fun observeAllGatewaysAdmin(userId: String): Flow<List<PaymentGateway>> = flow {
+        emitAll(
+            db.collection("payment_gateways")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PaymentGateway::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.sortOrder }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, "payment_gateways")
+        )
+    }
+
+    /**
+     * Atomically updates a vendor's approvalStatus AND propagates `vendorApprovalStatus`
+     * to every medicine belonging to that vendor so unapproved/suspended vendor medicines
+     * disappear instantly from the customer storefront.
+     */
+    suspend fun moderateVendor(vendorId: String, status: ApprovalStatus): Result<Unit> {
+        val path = "vendors/$vendorId"
+        return try {
+            requireUserId()
+            val batch = db.batch()
+            val vendorRef = db.collection("vendors").document(vendorId)
+            batch.update(
+                vendorRef,
+                mapOf(
+                    "approvalStatus" to status.key,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            val medsSnap = db.collection("medicines")
+                .whereEqualTo("vendorId", vendorId)
+                .get()
+                .await()
+            for (doc in medsSnap.documents) {
+                batch.update(
+                    doc.reference,
+                    mapOf(
+                        "vendorApprovalStatus" to status.key,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun moderateMedicine(
+        medicineId: String,
+        status: ApprovalStatus,
+        vendorStatus: ApprovalStatus? = null
+    ): Result<Unit> {
+        val path = "medicines/$medicineId"
+        return try {
+            requireUserId()
+            val updates = mutableMapOf<String, Any>(
+                "approvalStatus" to status.key,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (vendorStatus != null) {
+                updates["vendorApprovalStatus"] = vendorStatus.key
+            }
+            db.collection("medicines").document(medicineId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateUserAccountStatus(targetUserId: String, accountStatus: String): Result<Unit> {
+        val path = "users/$targetUserId"
+        return try {
+            requireUserId()
+            db.collection("users").document(targetUserId).update(
+                mapOf(
+                    "accountStatus" to accountStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun savePaymentGateway(
+        existingId: String?,
+        code: String,
+        displayName: String,
+        providerType: String,
+        enabled: Boolean,
+        mode: String,
+        merchantKeyHint: String,
+        feePercent: Double,
+        instructions: String,
+        sortOrder: Long
+    ): Result<Unit> {
+        val normalizedCode = code.trim().lowercase().replace(Regex("[^a-z0-9_]"), "_")
+        val docRef = if (existingId.isNullOrBlank()) {
+            db.collection("payment_gateways").document("gw_$normalizedCode")
+        } else {
+            db.collection("payment_gateways").document(existingId)
+        }
+        return try {
+            requireUserId()
+            require(normalizedCode.length >= 2) { "Gateway code must have at least 2 letters/digits" }
+            require(displayName.trim().length >= 2) { "Display name required" }
+            require(feePercent in 0.0..15.0) { "Fee % must be between 0 and 15" }
+
+            if (existingId.isNullOrBlank()) {
+                val payload = mapOf(
+                    "code" to normalizedCode.take(40),
+                    "displayName" to displayName.trim().take(80),
+                    "providerType" to providerType,
+                    "enabled" to enabled,
+                    "mode" to mode,
+                    "merchantKeyHint" to merchantKeyHint.trim().take(80).ifBlank { null },
+                    "feePercent" to feePercent,
+                    "instructions" to instructions.trim().take(200).ifBlank { null },
+                    "sortOrder" to sortOrder.coerceIn(0L, 100L),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+                docRef.set(payload).await()
+            } else {
+                val updates = mutableMapOf<String, Any>(
+                    "code" to normalizedCode.take(40),
+                    "displayName" to displayName.trim().take(80),
+                    "providerType" to providerType,
+                    "enabled" to enabled,
+                    "mode" to mode,
+                    "feePercent" to feePercent,
+                    "sortOrder" to sortOrder.coerceIn(0L, 100L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (merchantKeyHint.isNotBlank()) updates["merchantKeyHint"] = merchantKeyHint.trim().take(80)
+                if (instructions.isNotBlank()) updates["instructions"] = instructions.trim().take(200)
+                docRef.update(updates).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun togglePaymentGateway(gatewayId: String, enabled: Boolean): Result<Unit> {
+        val path = "payment_gateways/$gatewayId"
+        return try {
+            requireUserId()
+            db.collection("payment_gateways").document(gatewayId).update(
+                mapOf(
+                    "enabled" to enabled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deletePaymentGateway(gatewayId: String): Result<Unit> {
+        val path = "payment_gateways/$gatewayId"
+        return try {
+            requireUserId()
+            db.collection("payment_gateways").document(gatewayId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * One-tap Admin action to seed authentic regional Ayurvedic Vaidhyas, approved + pending
+     * medicines (to demonstrate the moderation queue live), configurable payment gateways, and
+     * initial dual reviews directly into Firestore.
+     */
+    suspend fun seedStarterMarketplace(): Result<Unit> {
+        val adminUid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        return try {
+            val batch = db.batch()
+            val ts = FieldValue.serverTimestamp()
+
+            // Vendors (2 approved + 1 pending awaiting moderation)
+            val vendors = listOf(
+                "vendor_kottakkal_vaidya" to mapOf(
+                    "ownerUserId" to adminUid,
+                    "name" to "Vaidhya Madhavan Nair",
+                    "vendorType" to "vaidhya",
+                    "specialty" to "Rasayana & Panchakarma",
+                    "region" to "Thrissur, Kerala",
+                    "licenseNumber" to "AYUSH-KL-2014-882",
+                    "bio" to "Fourth-generation classical Ashtangahridaya physician preparing small-batch decoctions and medicated oils.",
+                    "imageKey" to "clinic",
+                    "approvalStatus" to "approved",
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                ),
+                "vendor_himalayan_sangha" to mapOf(
+                    "ownerUserId" to adminUid,
+                    "name" to "Devbhoomi Herbals Co-op",
+                    "vendorType" to "organization",
+                    "specialty" to "Mountain Botanicals & Churnas",
+                    "region" to "Rishikesh, Uttarakhand",
+                    "licenseNumber" to "AYUSH-UK-2019-415",
+                    "bio" to "Community-owned grower collective cultivating wild-harvested Ashwagandha, Brahmi, and Himalayan Amla.",
+                    "imageKey" to "hero",
+                    "approvalStatus" to "approved",
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                ),
+                "vendor_jaipur_rasashala" to mapOf(
+                    "ownerUserId" to adminUid,
+                    "name" to "Suryavanshi Rasashala",
+                    "vendorType" to "manufacturer",
+                    "specialty" to "Classical Vati & Asava",
+                    "region" to "Jaipur, Rajasthan",
+                    "licenseNumber" to "GMP-RJ-2025-119",
+                    "bio" to "GMP-certified Ayurvedic manufacturer awaiting admin verification to list heritage formulations.",
+                    "imageKey" to "churna",
+                    "approvalStatus" to "pending",
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                )
+            )
+            for ((id, data) in vendors) {
+                batch.set(db.collection("vendors").document(id), data)
+            }
+
+            // Medicines (4 approved from approved vendors + 2 pending awaiting admin moderation)
+            val medicines = listOf(
+                "med_ashwagandha_rasayana" to mapOf(
+                    "vendorId" to "vendor_himalayan_sangha",
+                    "vendorOwnerUid" to adminUid,
+                    "vendorName" to "Devbhoomi Herbals Co-op",
+                    "vendorType" to "organization",
+                    "name" to "Ashwagandha Rasayana",
+                    "category" to "rasayana",
+                    "doshaSuitability" to "vata",
+                    "description" to "Single-origin Nagori Ashwagandha root blended with organic jaggery and warming spices for calm vitality and restorative sleep.",
+                    "ingredients" to "Withania somnifera root, Amla, Cardamom, Black Pepper",
+                    "dosage" to "1 tsp with warm milk before bedtime",
+                    "priceInr" to 540.0,
+                    "stockQty" to 42L,
+                    "unitLabel" to "200g Amber Jar",
+                    "imageKey" to "churna",
+                    "approvalStatus" to "approved",
+                    "vendorApprovalStatus" to "approved",
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                ),
+                "med_kumkumadi_taila" to mapOf(
+                    "vendorId" to "vendor_kottakkal_vaidya",
+                    "vendorOwnerUid" to adminUid,
+                    "vendorName" to "Vaidhya Madhavan Nair",
+                    "vendorType" to "vaidhya",
+                    "name" to "Kumkumadi Taila Elixir",
+                    "category" to "taila",
+                    "doshaSuitability" to "pitta",
+                    "description" to "Slow-infused Kashmiri saffron, red sandalwood, and vetiver facial oil crafted in traditional bronze vessels.",
+                    "ingredients" to "Crocus sativus, Santalum album, Manjistha, Sesame Oil",
+                    "dosage" to "2–3 drops gently massaged at dusk",
+                    "priceInr" to 1290.0,
+                    "stockQty" to 18L,
+                    "unitLabel" to "30ml Dropper Bottle",
+                    "imageKey" to "tonic",
+                    "approvalStatus" to "approved",
+                    "vendorApprovalStatus" to "approved",
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                ),
+                "med_triphala_churna" to mapOf(
+                    "vendorId" to "vendor_himalayan_sangha",
+                    "vendorOwnerUid" to adminUid,
+                    "vendorName" to "Devbhoomi Herbals Co-op",
+                    "vendorType" to "organization",
+                    "name" to "Organic Triphala Churna",
+                    "category" to "churna",
+                    "doshaSuitability" to "tridosha",
+                    "description" to "Balanced equal-ratio blend of sun-dried Amalaki, Bibhitaki, and Haritaki supporting gentle digestion and clarity.",
+                    "ingredients" to "Amalaki, Bibhitaki, Haritaki",
+                    "dosage" to "1/2 tsp in warm water at night",
+                    "priceInr" to 285.0,
+                    "stockQty" to 90L,
+                    "unitLabel" to "150g Glass Jar",
+                    "imageKey" to "churna",
+                    "approvalStatus" to "approved",
+                    "vendorApprovalStatus" to "approved",
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                ),
+                "med_brahmi_kwatha" to mapOf(
+                    "vendorId" to "vendor_kottakkal_vaidya",
+                    "vendorOwnerUid" to adminUid,
+                    "vendorName" to "Vaidhya Madhavan Nair",
+                    "vendorType" to "vaidhya",
+                    "name" to "Brahmi Shankhapushpi Tonic",
+                    "category" to "asava",
+                    "doshaSuitability" to "pitta",
+                    "description" to "Cooling herbal liquid tonic formulated to support memory retention, mindful focus, and mental serenity.",
+                    "ingredients" to "Bacopa monnieri, Shankhapushpi, Tulsi, Licorice",
+                    "dosage" to "15ml diluted with warm water twice daily",
+                    "priceInr" to 460.0,
+                    "stockQty" to 34L,
+                    "unitLabel" to "200ml Glass Bottle",
+                    "imageKey" to "tonic",
+                    "approvalStatus" to "approved",
+                    "vendorApprovalStatus" to "approved",
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                ),
+                "med_tulsi_giloy_kwatha" to mapOf(
+                    "vendorId" to "vendor_kottakkal_vaidya",
+                    "vendorOwnerUid" to adminUid,
+                    "vendorName" to "Vaidhya Madhavan Nair",
+                    "vendorType" to "vaidhya",
+                    "name" to "Tulsi Giloy Seasonal Kwatha",
+                    "category" to "kwatha",
+                    "doshaSuitability" to "kapha",
+                    "description" to "Newly submitted seasonal immunity decoction pending admin quality verification before going live.",
+                    "ingredients" to "Guduchi stem, Rama Tulsi, Dry Ginger, Mulethi",
+                    "dosage" to "10ml with warm water each morning",
+                    "priceInr" to 390.0,
+                    "stockQty" to 50L,
+                    "unitLabel" to "250ml Bottle",
+                    "imageKey" to "tonic",
+                    "approvalStatus" to "pending",
+                    "vendorApprovalStatus" to "approved",
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                ),
+                "med_kanchanara_vati" to mapOf(
+                    "vendorId" to "vendor_jaipur_rasashala",
+                    "vendorOwnerUid" to adminUid,
+                    "vendorName" to "Suryavanshi Rasashala",
+                    "vendorType" to "manufacturer",
+                    "name" to "Kanchanara Guggulu Vati",
+                    "category" to "vati",
+                    "doshaSuitability" to "kapha",
+                    "description" to "Classical tablet preparation from a pending manufacturer awaiting both vendor and medicine approval.",
+                    "ingredients" to "Bauhinia variegata, Purified Guggulu, Trikatu",
+                    "dosage" to "2 tablets after meals with lukewarm water",
+                    "priceInr" to 340.0,
+                    "stockQty" to 60L,
+                    "unitLabel" to "60 Tablets",
+                    "imageKey" to "churna",
+                    "approvalStatus" to "pending",
+                    "vendorApprovalStatus" to "pending",
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                )
+            )
+            for ((id, data) in medicines) {
+                batch.set(db.collection("medicines").document(id), data)
+            }
+
+            // Configurable Payment Gateways (Admin can plug in, toggle, or remove live!)
+            val gateways = listOf(
+                "gw_razorpay" to mapOf(
+                    "code" to "razorpay",
+                    "displayName" to "Razorpay UPI & Cards",
+                    "providerType" to "card_upi",
+                    "enabled" to true,
+                    "mode" to "sandbox",
+                    "merchantKeyHint" to "rzp_test_••••91a",
+                    "feePercent" to 1.5,
+                    "instructions" to "Instant checkout via GPay, PhonePe, RuPay, Visa & Mastercard.",
+                    "sortOrder" to 1L,
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                ),
+                "gw_stripe" to mapOf(
+                    "code" to "stripe",
+                    "displayName" to "Stripe Global Payments",
+                    "providerType" to "international",
+                    "enabled" to true,
+                    "mode" to "sandbox",
+                    "merchantKeyHint" to "pk_test_••••4x8",
+                    "feePercent" to 2.9,
+                    "instructions" to "Secure multi-currency cards for international Ayurvedic orders.",
+                    "sortOrder" to 2L,
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                ),
+                "gw_cod" to mapOf(
+                    "code" to "cod",
+                    "displayName" to "Cash on Delivery",
+                    "providerType" to "cod",
+                    "enabled" to true,
+                    "mode" to "live",
+                    "merchantKeyHint" to "local_courier",
+                    "feePercent" to 0.0,
+                    "instructions" to "Pay via cash or QR scanner when your parcel arrives.",
+                    "sortOrder" to 3L,
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                ),
+                "gw_phonepe" to mapOf(
+                    "code" to "phonepe",
+                    "displayName" to "PhonePe Business UPI",
+                    "providerType" to "wallet",
+                    "enabled" to false,
+                    "mode" to "sandbox",
+                    "merchantKeyHint" to "pp_merch_••••2k",
+                    "feePercent" to 0.8,
+                    "instructions" to "Disabled standby gateway — enable anytime from Admin config.",
+                    "sortOrder" to 4L,
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                )
+            )
+            for ((id, data) in gateways) {
+                batch.set(db.collection("payment_gateways").document(id), data)
+            }
+
+            // Starter dual reviews (medicine + vendor)
+            batch.set(
+                db.collection("reviews").document("rev_seed_med_1"),
+                mapOf(
+                    "targetType" to "medicine",
+                    "targetId" to "med_ashwagandha_rasayana",
+                    "targetName" to "Ashwagandha Rasayana",
+                    "authorUserId" to adminUid,
+                    "authorName" to "Kavya Menon",
+                    "rating" to 5L,
+                    "comment" to "Warm earthy aroma and noticeably deeper rest within two weeks.",
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                )
+            )
+            batch.set(
+                db.collection("reviews").document("rev_seed_vendor_1"),
+                mapOf(
+                    "targetType" to "vendor",
+                    "targetId" to "vendor_kottakkal_vaidya",
+                    "targetName" to "Vaidhya Madhavan Nair",
+                    "authorUserId" to adminUid,
+                    "authorName" to "Rohan Deshmukh",
+                    "rating" to 5L,
+                    "comment" to "Authentic glass packaging, batch certificate included, and prompt dispatch.",
+                    "createdAt" to ts,
+                    "updatedAt" to ts
+                )
+            )
+
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "seed_marketplace")
+            Result.failure(e)
+        }
+    }
+}

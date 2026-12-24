@@ -1,0 +1,197 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized platform administrator UID record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Admin Firebase Auth UID." },
+        "email": { "type": "string", "description": "Optional admin email." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account profile with role-based permissions and isolated PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "city": { "type": "string" },
+        "doshaProfile": { "type": "string", "enum": ["vata", "pitta", "kapha", "tridosha", "unspecified"] },
+        "role": { "type": "string", "enum": ["customer", "vendor", "admin"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "displayName", "doshaProfile", "role", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Regional Ayurvedic Vaidhya, organization, or manufacturer storefront profile.",
+      "type": "object",
+      "properties": {
+        "ownerUserId": { "type": "string" },
+        "name": { "type": "string" },
+        "vendorType": { "type": "string", "enum": ["vaidhya", "organization", "manufacturer"] },
+        "specialty": { "type": "string" },
+        "region": { "type": "string" },
+        "licenseNumber": { "type": "string" },
+        "bio": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["ownerUserId", "name", "vendorType", "specialty", "region", "licenseNumber", "imageKey", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "Medicine": {
+      "title": "Medicine",
+      "description": "Ayurvedic medicine formulation listed by a vendor; visible to customers only when both medicine and vendor are approved.",
+      "type": "object",
+      "properties": {
+        "vendorId": { "type": "string" },
+        "vendorOwnerUid": { "type": "string" },
+        "vendorName": { "type": "string" },
+        "vendorType": { "type": "string", "enum": ["vaidhya", "organization", "manufacturer"] },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["churna", "rasayana", "taila", "kwatha", "vati", "asava"] },
+        "doshaSuitability": { "type": "string", "enum": ["vata", "pitta", "kapha", "tridosha"] },
+        "description": { "type": "string" },
+        "ingredients": { "type": "string" },
+        "dosage": { "type": "string" },
+        "priceInr": { "type": "number" },
+        "stockQty": { "type": "integer" },
+        "unitLabel": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "vendorApprovalStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["vendorId", "vendorOwnerUid", "vendorName", "vendorType", "name", "category", "doshaSuitability", "description", "priceInr", "stockQty", "unitLabel", "imageKey", "approvalStatus", "vendorApprovalStatus", "createdAt", "updatedAt"]
+    },
+    "PaymentGateway": {
+      "title": "PaymentGateway",
+      "description": "Dynamic configurable payment gateway entry managed by admins without modifying core checkout logic.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "displayName": { "type": "string" },
+        "providerType": { "type": "string", "enum": ["card_upi", "international", "wallet", "cod", "bank_transfer"] },
+        "enabled": { "type": "boolean" },
+        "mode": { "type": "string", "enum": ["sandbox", "live"] },
+        "merchantKeyHint": { "type": "string" },
+        "feePercent": { "type": "number" },
+        "instructions": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["code", "displayName", "providerType", "enabled", "mode", "feePercent", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order linked to a vendor medicine with live fulfillment tracking and payment metadata.",
+      "type": "object",
+      "properties": {
+        "customerUserId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "shippingAddress": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "vendorId": { "type": "string" },
+        "vendorOwnerUid": { "type": "string" },
+        "vendorName": { "type": "string" },
+        "medicineId": { "type": "string" },
+        "medicineName": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "unitPriceInr": { "type": "number" },
+        "gatewayFeeInr": { "type": "number" },
+        "totalInr": { "type": "number" },
+        "paymentGatewayCode": { "type": "string" },
+        "paymentGatewayName": { "type": "string" },
+        "paymentStatus": { "type": "string", "enum": ["pending", "authorized", "paid", "cod_due", "refunded"] },
+        "paymentReference": { "type": "string" },
+        "orderStatus": { "type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "out_for_delivery", "delivered", "cancelled"] },
+        "trackingNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["customerUserId", "customerName", "shippingAddress", "vendorId", "vendorOwnerUid", "vendorName", "medicineId", "medicineName", "quantity", "unitPriceInr", "gatewayFeeInr", "totalInr", "paymentGatewayCode", "paymentGatewayName", "paymentStatus", "paymentReference", "orderStatus", "createdAt", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Dual rating and review targeting either an Ayurvedic medicine or a Vaidhya/organization vendor.",
+      "type": "object",
+      "properties": {
+        "targetType": { "type": "string", "enum": ["medicine", "vendor"] },
+        "targetId": { "type": "string" },
+        "targetName": { "type": "string" },
+        "authorUserId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["targetType", "targetId", "targetName", "authorUserId", "authorName", "rating", "comment", "createdAt", "updatedAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Per-user cloud-synced shopping cart line item.",
+      "type": "object",
+      "properties": {
+        "medicineId": { "type": "string" },
+        "medicineName": { "type": "string" },
+        "vendorId": { "type": "string" },
+        "vendorOwnerUid": { "type": "string" },
+        "vendorName": { "type": "string" },
+        "unitPriceInr": { "type": "number" },
+        "unitLabel": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["medicineId", "medicineName", "vendorId", "vendorOwnerUid", "vendorName", "unitPriceInr", "unitLabel", "imageKey", "quantity", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Platform administrator authorization registry."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User account profiles with role-based access and isolated PII."
+    },
+    "/users/{userId}/cart/{cartItemId}": {
+      "schema": { "$ref": "#/entities/CartItem" },
+      "description": "Authenticated customer's shopping cart items."
+    },
+    "/vendors/{vendorId}": {
+      "schema": { "$ref": "#/entities/Vendor" },
+      "description": "Regional Ayurvedic Vaidhyas, organizations, and manufacturers."
+    },
+    "/medicines/{medicineId}": {
+      "schema": { "$ref": "#/entities/Medicine" },
+      "description": "Ayurvedic medicine formulations subject to admin approval."
+    },
+    "/payment_gateways/{gatewayId}": {
+      "schema": { "$ref": "#/entities/PaymentGateway" },
+      "description": "Configurable payment gateways managed by administrators."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Multi-vendor orders with real-time tracking status."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Customer ratings and reviews for medicines and Vaidhyas/organizations."
+    }
+  }
+}
