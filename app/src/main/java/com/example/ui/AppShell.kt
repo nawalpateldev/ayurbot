@@ -21,18 +21,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.LocalFlorist
 import androidx.compose.material.icons.outlined.LocalShipping
-import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.RateReview
 import androidx.compose.material.icons.outlined.ShoppingBag
-import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.LocalShipping
-import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -58,13 +52,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.navigation.openAyurbotSellersApp
 import com.example.data.model.UserRole
 import com.example.ui.auth.signOutUser
 import com.example.ui.components.OfflineBanner
@@ -75,10 +69,8 @@ import com.example.ui.screens.CompleteProfileScreen
 import com.example.ui.screens.OrdersScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.StorefrontScreen
-import com.example.ui.screens.VendorPortalScreen
 import com.example.ui.theme.ChampagneIvory
 import com.example.ui.viewmodel.AyurbotViewModel
-import com.example.ui.viewmodel.MobileAppMode
 
 private enum class AppNavDest(
     val route: String,
@@ -86,16 +78,9 @@ private enum class AppNavDest(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    // Customer App Tabs
     SHOP("shop", "Shop", Icons.Rounded.LocalFlorist, Icons.Outlined.LocalFlorist),
     CART("cart", "Cart", Icons.Rounded.ShoppingBag, Icons.Outlined.ShoppingBag),
-    CUSTOMER_ORDERS("orders", "Orders", Icons.Rounded.LocalShipping, Icons.Outlined.LocalShipping),
-    // Vendor App Tabs
-    VENDOR_CLINIC("v_clinic", "Clinic", Icons.Rounded.Storefront, Icons.Outlined.Storefront),
-    VENDOR_MEDS("v_meds", "Meds", Icons.Rounded.Medication, Icons.Outlined.Medication),
-    VENDOR_ORDERS("v_orders", "Orders", Icons.Rounded.LocalShipping, Icons.Outlined.LocalShipping),
-    VENDOR_REVIEWS("v_reviews", "Reviews", Icons.Rounded.RateReview, Icons.Outlined.RateReview),
-    // Shared Account Tab
+    ORDERS("orders", "Orders", Icons.Rounded.LocalShipping, Icons.Outlined.LocalShipping),
     PROFILE("profile", "Account", Icons.Rounded.Person, Icons.Outlined.Person)
 }
 
@@ -107,19 +92,15 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val appMode by viewModel.appMode.collectAsStateWithLifecycle()
     val profileState by viewModel.userProfile.collectAsStateWithLifecycle()
     val profile = (profileState as? UiState.Success)?.data
-    val approvedVendors by viewModel.approvedVendors.collectAsStateWithLifecycle()
+    val approvedSellers by viewModel.approvedSellers.collectAsStateWithLifecycle()
     val approvedMedicines by viewModel.approvedMedicines.collectAsStateWithLifecycle()
     val enabledGateways by viewModel.enabledGateways.collectAsStateWithLifecycle()
     val medicineReviews by viewModel.medicineReviews.collectAsStateWithLifecycle()
-    val vendorReviews by viewModel.vendorReviews.collectAsStateWithLifecycle()
+    val sellerReviews by viewModel.sellerReviews.collectAsStateWithLifecycle()
     val cartState by viewModel.cartItems.collectAsStateWithLifecycle()
     val customerOrders by viewModel.customerOrders.collectAsStateWithLifecycle()
-    val myVendors by viewModel.myVendors.collectAsStateWithLifecycle()
-    val myMedicines by viewModel.myMedicines.collectAsStateWithLifecycle()
-    val vendorOrders by viewModel.vendorOrders.collectAsStateWithLifecycle()
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
@@ -132,30 +113,7 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
     val isOnline = rememberIsOnline()
 
     val cartBadgeCount = (cartState as? UiState.Success)?.data?.sumOf { it.quantity.toInt() } ?: 0
-    val vendorOrderBadgeCount = (vendorOrders as? UiState.Success)?.data?.count {
-        it.orderStatus == "placed" || it.orderStatus == "confirmed"
-    } ?: 0
-
-    // Completely separate navigation shells for Customer App vs Vendor App — NO Admin mobile app!
-    val destinations = remember(appMode) {
-        if (appMode == MobileAppMode.CUSTOMER) {
-            listOf(AppNavDest.SHOP, AppNavDest.CART, AppNavDest.CUSTOMER_ORDERS, AppNavDest.PROFILE)
-        } else {
-            listOf(
-                AppNavDest.VENDOR_CLINIC,
-                AppNavDest.VENDOR_MEDS,
-                AppNavDest.VENDOR_ORDERS,
-                AppNavDest.VENDOR_REVIEWS,
-                AppNavDest.PROFILE
-            )
-        }
-    }
-
-    var currentDest by remember(appMode) {
-        mutableStateOf(
-            if (appMode == MobileAppMode.CUSTOMER) AppNavDest.SHOP else AppNavDest.VENDOR_CLINIC
-        )
-    }
+    var currentDest by remember { mutableStateOf(AppNavDest.SHOP) }
 
     LaunchedEffect(feedback) {
         feedback?.let {
@@ -164,22 +122,18 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
         }
     }
 
-    val homeDest = destinations.first()
-    BackHandler(enabled = currentDest != homeDest) {
-        currentDest = homeDest
+    BackHandler(enabled = currentDest != AppNavDest.SHOP) {
+        currentDest = AppNavDest.SHOP
     }
 
-    // Enforce required customer signup details (name, mobile no, full address) before customer app usage
-    if (appMode == MobileAppMode.CUSTOMER && profile != null && !profile.hasCompleteCustomerDetails()) {
+    if (profile != null && !profile.hasCompleteCustomerDetails()) {
         CompleteProfileScreen(
             profile = profile,
             role = UserRole.CUSTOMER,
             isBusy = isBusy,
             serverError = feedback,
             onSubmit = viewModel::updateProfile,
-            onSignOut = {
-                signOutUser(credentialManager, scope)
-            }
+            onSignOut = { signOutUser(credentialManager, scope) }
         )
         return
     }
@@ -200,12 +154,12 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 shape = CircleShape,
-                                color = if (appMode == MobileAppMode.VENDOR) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        if (appMode == MobileAppMode.VENDOR) Icons.Rounded.Storefront else Icons.Rounded.LocalFlorist,
+                                        Icons.Rounded.LocalFlorist,
                                         contentDescription = null,
                                         tint = ChampagneIvory,
                                         modifier = Modifier.size(16.dp)
@@ -217,12 +171,8 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                                 text = when (currentDest) {
                                     AppNavDest.SHOP -> "Ayurbot"
                                     AppNavDest.CART -> "Cart & Checkout"
-                                    AppNavDest.CUSTOMER_ORDERS -> "My Orders"
-                                    AppNavDest.VENDOR_CLINIC -> "Ayurbot Partner"
-                                    AppNavDest.VENDOR_MEDS -> "Partner Medicines"
-                                    AppNavDest.VENDOR_ORDERS -> "Incoming Orders"
-                                    AppNavDest.VENDOR_REVIEWS -> "Vaidhya Reviews"
-                                    AppNavDest.PROFILE -> if (appMode == MobileAppMode.VENDOR) "Partner Account" else "My Account"
+                                    AppNavDest.ORDERS -> "My Orders"
+                                    AppNavDest.PROFILE -> "My Account"
                                 },
                                 style = MaterialTheme.typography.headlineSmall,
                                 color = MaterialTheme.colorScheme.primary
@@ -237,19 +187,12 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                         containerColor = MaterialTheme.colorScheme.surface,
                         windowInsets = WindowInsets.navigationBars
                     ) {
-                        destinations.forEach { dest ->
+                        AppNavDest.entries.forEach { dest ->
                             val selected = currentDest == dest
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { currentDest = dest },
-                                icon = {
-                                    NavDestIcon(
-                                        dest = dest,
-                                        selected = selected,
-                                        cartCount = cartBadgeCount,
-                                        vendorOrderCount = vendorOrderBadgeCount
-                                    )
-                                },
+                                icon = { NavDestIcon(dest, selected, cartBadgeCount) },
                                 label = { Text(dest.label, maxLines = 1) },
                                 modifier = Modifier.testTag("nav_${dest.route}")
                             )
@@ -271,19 +214,12 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                             .windowInsetsPadding(WindowInsets.navigationBars)
                     ) {
                         Spacer(Modifier.weight(0.2f))
-                        destinations.forEach { dest ->
+                        AppNavDest.entries.forEach { dest ->
                             val selected = currentDest == dest
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { currentDest = dest },
-                                icon = {
-                                    NavDestIcon(
-                                        dest = dest,
-                                        selected = selected,
-                                        cartCount = cartBadgeCount,
-                                        vendorOrderCount = vendorOrderBadgeCount
-                                    )
-                                },
+                                icon = { NavDestIcon(dest, selected, cartBadgeCount) },
                                 label = { Text(dest.label) },
                                 modifier = Modifier.testTag("rail_${dest.route}")
                             )
@@ -304,13 +240,16 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                             .widthIn(max = 760.dp)
                             .fillMaxSize()
                     ) {
-                        OfflineBanner(isOnline = isOnline)
+                        OfflineBanner(
+                            isOnline = isOnline,
+                            message = "You're offline. Showing cached data — reconnect to place orders."
+                        )
                         when (currentDest) {
                             AppNavDest.SHOP -> StorefrontScreen(
                                 medicinesState = approvedMedicines,
-                                vendorsState = approvedVendors,
+                                sellersState = approvedSellers,
                                 medicineReviewsState = medicineReviews,
-                                vendorReviewsState = vendorReviews,
+                                sellerReviewsState = sellerReviews,
                                 deliveryCity = profile?.city.orEmpty(),
                                 searchQuery = searchQuery,
                                 selectedCategory = selectedCategory,
@@ -341,14 +280,14 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                                 onUpdateQty = viewModel::updateCartQty,
                                 onPlaceOrder = { items, gw, name, addr, phone ->
                                     viewModel.placeOrder(items, gw, name, addr, phone) {
-                                        currentDest = AppNavDest.CUSTOMER_ORDERS
+                                        currentDest = AppNavDest.ORDERS
                                     }
                                 },
                                 onRetry = viewModel::retryAll,
                                 onBrowseStore = { currentDest = AppNavDest.SHOP }
                             )
 
-                            AppNavDest.CUSTOMER_ORDERS -> OrdersScreen(
+                            AppNavDest.ORDERS -> OrdersScreen(
                                 ordersState = customerOrders,
                                 onCancelOrder = viewModel::cancelOrder,
                                 onSubmitReview = viewModel::submitReview,
@@ -356,41 +295,12 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                                 onBrowseStore = { currentDest = AppNavDest.SHOP }
                             )
 
-                            AppNavDest.VENDOR_CLINIC,
-                            AppNavDest.VENDOR_MEDS,
-                            AppNavDest.VENDOR_ORDERS,
-                            AppNavDest.VENDOR_REVIEWS -> {
-                                val vendorTab = when (currentDest) {
-                                    AppNavDest.VENDOR_CLINIC -> 0
-                                    AppNavDest.VENDOR_MEDS -> 1
-                                    AppNavDest.VENDOR_ORDERS -> 2
-                                    else -> 3
-                                }
-                                VendorPortalScreen(
-                                    myVendorsState = myVendors,
-                                    myMedicinesState = myMedicines,
-                                    vendorOrdersState = vendorOrders,
-                                    vendorReviewsState = vendorReviews,
-                                    onRegisterVendor = viewModel::registerVendor,
-                                    onSaveMedicine = viewModel::saveMedicine,
-                                    onDeleteMedicine = viewModel::deleteMedicine,
-                                    onAdvanceOrderStatus = { id, status, note, courier, tracking, dispatch ->
-                                        viewModel.advanceOrderStatus(id, status, note, courier, tracking, dispatch)
-                                    },
-                                    onRetry = viewModel::retryAll,
-                                    externalTab = vendorTab
-                                )
-                            }
-
                             AppNavDest.PROFILE -> ProfileScreen(
                                 profile = profile,
-                                appMode = appMode,
                                 isBusy = isBusy,
-                                onSwitchAppMode = viewModel::switchAppMode,
+                                onOpenSellersApp = { openAyurbotSellersApp(context) },
                                 onSaveProfile = viewModel::updateProfile,
-                                onSignOut = {
-                                    signOutUser(credentialManager, scope)
-                                }
+                                onSignOut = { signOutUser(credentialManager, scope) }
                             )
                         }
                     }
@@ -404,16 +314,10 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
 private fun NavDestIcon(
     dest: AppNavDest,
     selected: Boolean,
-    cartCount: Int,
-    vendorOrderCount: Int
+    cartCount: Int
 ) {
-    val badgeValue = when (dest) {
-        AppNavDest.CART -> cartCount
-        AppNavDest.VENDOR_ORDERS -> vendorOrderCount
-        else -> 0
-    }
-    if (badgeValue > 0) {
-        BadgedBox(badge = { Badge { Text(badgeValue.toString()) } }) {
+    if (dest == AppNavDest.CART && cartCount > 0) {
+        BadgedBox(badge = { Badge { Text(cartCount.toString()) } }) {
             Icon(
                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                 contentDescription = dest.label

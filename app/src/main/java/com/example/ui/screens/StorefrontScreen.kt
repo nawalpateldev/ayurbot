@@ -80,9 +80,11 @@ import com.example.data.model.DoshaType
 import com.example.data.model.Medicine
 import com.example.data.model.MedicineCategory
 import com.example.data.model.RatingSummary
+import com.example.data.model.REVIEW_TARGET_MEDICINE
+import com.example.data.model.REVIEW_TARGET_SELLER
 import com.example.data.model.Review
-import com.example.data.model.Vendor
-import com.example.data.model.VendorType
+import com.example.data.model.Seller
+import com.example.data.model.SellerType
 import com.example.data.model.ratingFor
 import com.example.data.search.MedicineSearchEngine
 import com.example.ui.components.AyurImage
@@ -126,9 +128,9 @@ private fun categoryIcon(key: String): ImageVector = when (key) {
 @Composable
 fun StorefrontScreen(
     medicinesState: UiState<List<Medicine>>,
-    vendorsState: UiState<List<Vendor>>,
+    sellersState: UiState<List<Seller>>,
     medicineReviewsState: UiState<List<Review>>,
-    vendorReviewsState: UiState<List<Review>>,
+    sellerReviewsState: UiState<List<Review>>,
     deliveryCity: String,
     searchQuery: String,
     selectedCategory: String,
@@ -154,14 +156,14 @@ fun StorefrontScreen(
     ) -> Unit
 ) {
     val medReviews = (medicineReviewsState as? UiState.Success)?.data.orEmpty()
-    val vendReviews = (vendorReviewsState as? UiState.Success)?.data.orEmpty()
-    val vendorsList = (vendorsState as? UiState.Success)?.data.orEmpty()
+    val sellerReviews = (sellerReviewsState as? UiState.Success)?.data.orEmpty()
+    val sellersList = (sellersState as? UiState.Success)?.data.orEmpty()
     val isSearching = searchQuery.isNotBlank()
 
     var sortMode by remember { mutableStateOf(StoreSortMode.FEATURED) }
     var savedOnly by remember { mutableStateOf(false) }
     var selectedMedicine by remember { mutableStateOf<Medicine?>(null) }
-    var selectedVendor by remember { mutableStateOf<Vendor?>(null) }
+    var selectedSeller by remember { mutableStateOf<Seller?>(null) }
     var reviewTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
 
     val medicinesSuccessData = (medicinesState as? UiState.Success)?.data.orEmpty()
@@ -170,7 +172,7 @@ fun StorefrontScreen(
     }
     val sortedMatches = remember(
         medicinesSuccessData,
-        vendorsList,
+        sellersList,
         selectedCategory,
         selectedDosha,
         savedOnly,
@@ -185,13 +187,13 @@ fun StorefrontScreen(
             val matchesSaved = !savedOnly || med.id in wishlistIds
             matchesCat && matchesDosha && matchesSaved
         }
-        val ranked = MedicineSearchEngine.searchAndRank(categoryAndDoshaFiltered, vendorsList, searchQuery)
+        val ranked = MedicineSearchEngine.searchAndRank(categoryAndDoshaFiltered, sellersList, searchQuery)
         when (sortMode) {
             StoreSortMode.FEATURED -> ranked
             StoreSortMode.PRICE_LOW -> ranked.sortedBy { it.medicine.priceInr }
             StoreSortMode.PRICE_HIGH -> ranked.sortedByDescending { it.medicine.priceInr }
             StoreSortMode.TOP_RATED -> ranked.sortedByDescending {
-                medReviews.ratingFor("medicine", it.medicine.id).average
+                medReviews.ratingFor(REVIEW_TARGET_MEDICINE, it.medicine.id).average
             }
         }
     }
@@ -249,7 +251,7 @@ fun StorefrontScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchChange,
-                    placeholder = { Text("Search medicine, brand, Vaidhya, symptom, disease...") },
+                    placeholder = { Text("Search medicine, brand, seller, symptom, disease...") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotBlank()) {
@@ -529,7 +531,7 @@ fun StorefrontScreen(
                                 .testTag("search_results_banner")
                         ) {
                             Text(
-                                text = "Showing ${sorted.size} relevant medicine(s) matching \"${searchQuery.trim()}\" in name, brand, Vaidhya, description, symptoms, disease, or uses.",
+                                text = "Showing ${sorted.size} relevant medicine(s) matching \"${searchQuery.trim()}\" in name, brand, seller, description, symptoms, disease, or uses.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -543,7 +545,7 @@ fun StorefrontScreen(
                         EmptyStatePanel(
                             icon = Icons.Rounded.LocalFlorist,
                             title = "Marketplace awaiting stock",
-                            subtitle = "Approved medicines from verified Vaidhyas will appear here once moderated on the Admin Web Dashboard."
+                            subtitle = "Approved medicines from verified Sellers will appear here once moderated on the Admin Web Dashboard."
                         )
                     }
                 } else if (sorted.isEmpty()) {
@@ -552,7 +554,7 @@ fun StorefrontScreen(
                             icon = Icons.Rounded.Search,
                             title = "No matching medicines",
                             subtitle = if (isSearching) {
-                                "No approved medicine mentions \"${searchQuery.trim()}\" in its name, brand, Vaidhya, symptoms, disease, description, or uses."
+                                "No approved medicine mentions \"${searchQuery.trim()}\" in its name, brand, seller, symptoms, disease, description, or uses."
                             } else {
                                 "Try selecting All categories or clearing filters."
                             },
@@ -577,7 +579,7 @@ fun StorefrontScreen(
                             pair.forEach { result ->
                                 val med = result.medicine
                                 val summary = remember(medReviews, med.id) {
-                                    medReviews.ratingFor("medicine", med.id)
+                                    medReviews.ratingFor(REVIEW_TARGET_MEDICINE, med.id)
                                 }
                                 EcommerceProductTile(
                                     medicine = med,
@@ -602,25 +604,25 @@ fun StorefrontScreen(
             }
         }
 
-        // Verified Vaidhyas & Organizations Horizontal Strip
+        // Verified Sellers & Organizations Horizontal Strip
         item {
             Spacer(Modifier.height(4.dp))
             SectionHeader(
-                title = "Top Verified Vaidhyas",
+                title = "Top Verified Sellers",
                 subtitle = "Rated independently for authenticity & dispatch",
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
             Spacer(Modifier.height(8.dp))
-            when (vendorsState) {
+            when (sellersState) {
                 is UiState.Loading -> LoadingPanel()
                 is UiState.Error -> Text(
-                    text = vendorsState.message,
+                    text = sellersState.message,
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
                 is UiState.Success -> {
-                    if (vendorsState.data.isEmpty()) {
+                    if (sellersState.data.isEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
@@ -629,7 +631,7 @@ fun StorefrontScreen(
                                 .padding(horizontal = 16.dp)
                         ) {
                             Text(
-                                "No approved Vaidhyas listed yet.",
+                                "No approved Sellers listed yet.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(14.dp)
@@ -640,14 +642,14 @@ fun StorefrontScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(vendorsState.data, key = { it.id }) { vendor ->
-                                val summary = remember(vendReviews, vendor.id) {
-                                    vendReviews.ratingFor("vendor", vendor.id)
+                            items(sellersState.data, key = { it.id }) { seller ->
+                                val summary = remember(sellerReviews, seller.id) {
+                                    sellerReviews.ratingFor(REVIEW_TARGET_SELLER, seller.id)
                                 }
-                                VendorHighlightCard(
-                                    vendor = vendor,
+                                SellerHighlightCard(
+                                    seller = seller,
                                     ratingSummary = summary,
-                                    onClick = { selectedVendor = vendor }
+                                    onClick = { selectedSeller = seller }
                                 )
                             }
                         }
@@ -657,15 +659,15 @@ fun StorefrontScreen(
         }
     }
 
-    // Medicine Detail Bottom Sheet with Dual Reviews (Medicine AND Vaidhya) + Buy Now / Add to Cart
+    // Medicine Detail Bottom Sheet with Dual Reviews (Medicine AND Seller) + Buy Now / Add to Cart
     selectedMedicine?.let { med ->
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var detailTab by remember(med.id) { mutableIntStateOf(0) }
         var withPhotosOnly by remember(med.id) { mutableStateOf(false) }
         val thisMedReviews = medReviews.filter { it.targetId == med.id && (!withPhotosOnly || it.hasPhotos()) }
-        val thisVendorReviews = vendReviews.filter { it.targetId == med.vendorId && (!withPhotosOnly || it.hasPhotos()) }
+        val thisSellerReviews = sellerReviews.filter { it.targetId == med.sellerId && (!withPhotosOnly || it.hasPhotos()) }
         val totalMedReviewsCount = medReviews.count { it.targetId == med.id }
-        val totalVendorReviewsCount = vendReviews.count { it.targetId == med.vendorId }
+        val totalSellerReviewsCount = sellerReviews.count { it.targetId == med.sellerId }
         val isWishlisted = med.id in wishlistIds
         val outOfStock = med.isOutOfStock()
 
@@ -700,13 +702,13 @@ fun StorefrontScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 Icons.Rounded.Verified,
-                                contentDescription = "Approved vendor",
+                                contentDescription = "Approved seller",
                                 tint = SuccessJade,
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(
-                                "${med.vendorName} • ${VendorType.fromKey(med.vendorType).label}",
+                                "${med.sellerName} • ${SellerType.fromKey(med.sellerType).label}",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -843,7 +845,7 @@ fun StorefrontScreen(
                     Tab(
                         selected = detailTab == 1,
                         onClick = { detailTab = 1 },
-                        text = { Text("Vaidhya ($totalVendorReviewsCount)") }
+                        text = { Text("Seller ($totalSellerReviewsCount)") }
                     )
                 }
 
@@ -861,7 +863,7 @@ fun StorefrontScreen(
 
                 if (detailTab == 0) {
                     OutlinedButton(
-                        onClick = { reviewTarget = Triple("medicine", med.id, med.name) },
+                        onClick = { reviewTarget = Triple(REVIEW_TARGET_MEDICINE, med.id, med.name) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("rate_medicine_button")
@@ -881,35 +883,35 @@ fun StorefrontScreen(
                     }
                 } else {
                     OutlinedButton(
-                        onClick = { reviewTarget = Triple("vendor", med.vendorId, med.vendorName) },
+                        onClick = { reviewTarget = Triple(REVIEW_TARGET_SELLER, med.sellerId, med.sellerName) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("rate_vendor_button")
+                            .testTag("rate_seller_button")
                     ) {
                         Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Rate ${med.vendorName}")
+                        Text("Rate ${med.sellerName}")
                     }
-                    if (thisVendorReviews.isEmpty()) {
+                    if (thisSellerReviews.isEmpty()) {
                         Text(
-                            if (withPhotosOnly) "No photo reviews for this Vaidhya yet." else "No Vaidhya reviews yet. Share your experience with this provider!",
+                            if (withPhotosOnly) "No photo reviews for this Seller yet." else "No Seller reviews yet. Share your experience with this provider!",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        thisVendorReviews.forEach { ReviewCard(it) }
+                        thisSellerReviews.forEach { ReviewCard(it) }
                     }
                 }
             }
         }
     }
 
-    // Vendor Detail Bottom Sheet
-    selectedVendor?.let { vendor ->
+    // Seller Detail Bottom Sheet
+    selectedSeller?.let { seller ->
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val vReviews = vendReviews.filter { it.targetId == vendor.id }
+        val sReviews = sellerReviews.filter { it.targetId == seller.id }
         ModalBottomSheet(
-            onDismissRequest = { selectedVendor = null },
+            onDismissRequest = { selectedSeller = null },
             sheetState = sheetState
         ) {
             Column(
@@ -921,46 +923,46 @@ fun StorefrontScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 AyurImage(
-                    imageKey = vendor.imageKey,
-                    contentDescription = vendor.name,
+                    imageKey = seller.imageKey,
+                    contentDescription = seller.name,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(18.dp))
                 )
-                Text(vendor.name, style = MaterialTheme.typography.headlineMedium)
+                Text(seller.name, style = MaterialTheme.typography.headlineMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusPill(
-                        VendorType.fromKey(vendor.vendorType).label,
+                        SellerType.fromKey(seller.sellerType).label,
                         MaterialTheme.colorScheme.primaryContainer,
                         MaterialTheme.colorScheme.primary
                     )
-                    Text(vendor.region, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(seller.region, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
-                    "License: ${vendor.licenseNumber} • Specialty: ${vendor.specialty}",
+                    "License: ${seller.licenseNumber} • Specialty: ${seller.specialty}",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.secondary
                 )
-                if (vendor.bio.isNotBlank()) {
-                    Text(vendor.bio, style = MaterialTheme.typography.bodyMedium)
+                if (seller.bio.isNotBlank()) {
+                    Text(seller.bio, style = MaterialTheme.typography.bodyMedium)
                 }
                 OutlinedButton(
-                    onClick = { reviewTarget = Triple("vendor", vendor.id, vendor.name) },
+                    onClick = { reviewTarget = Triple(REVIEW_TARGET_SELLER, seller.id, seller.name) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Write a Vaidhya Review")
+                    Text("Rate Seller")
                 }
-                if (vReviews.isEmpty()) {
+                if (sReviews.isEmpty()) {
                     Text(
-                        "No reviews for this vendor yet.",
+                        "No reviews for this seller yet.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    vReviews.forEach { ReviewCard(it) }
+                    sReviews.forEach { ReviewCard(it) }
                 }
             }
         }
@@ -968,7 +970,7 @@ fun StorefrontScreen(
 
     reviewTarget?.let { (type, id, name) ->
         WriteReviewDialog(
-            title = if (type == "medicine") "Rate Medicine" else "Rate Vaidhya / Organization",
+            title = if (type == REVIEW_TARGET_MEDICINE) "Rate Medicine" else "Rate Seller",
             targetSubtitle = name,
             onDismiss = { reviewTarget = null },
             onSubmit = { rating, comment, photoUrls ->
@@ -1134,7 +1136,7 @@ private fun EcommerceProductTile(
                 minLines = 2
             )
             Text(
-                text = if (medicine.brandName.isNotBlank()) "${medicine.brandName} • ${medicine.vendorName}" else medicine.vendorName,
+                text = if (medicine.brandName.isNotBlank()) "${medicine.brandName} • ${medicine.sellerName}" else medicine.sellerName,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -1206,8 +1208,8 @@ private fun EcommerceProductTile(
 }
 
 @Composable
-private fun VendorHighlightCard(
-    vendor: Vendor,
+private fun SellerHighlightCard(
+    seller: Seller,
     ratingSummary: RatingSummary,
     onClick: () -> Unit
 ) {
@@ -1218,12 +1220,12 @@ private fun VendorHighlightCard(
         modifier = Modifier
             .width(210.dp)
             .clickable(onClick = onClick)
-            .testTag("vendor_card_${vendor.id}")
+            .testTag("seller_card_${seller.id}")
     ) {
         Column {
             AyurImage(
-                imageKey = vendor.imageKey,
-                contentDescription = vendor.name,
+                imageKey = seller.imageKey,
+                contentDescription = seller.name,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(98.dp)
@@ -1231,7 +1233,7 @@ private fun VendorHighlightCard(
             Column(Modifier.padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = vendor.name,
+                        text = seller.name,
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1246,7 +1248,7 @@ private fun VendorHighlightCard(
                     )
                 }
                 Text(
-                    text = "${VendorType.fromKey(vendor.vendorType).label} • ${vendor.region}",
+                    text = "${SellerType.fromKey(seller.sellerType).label} • ${seller.region}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

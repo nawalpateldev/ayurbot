@@ -414,7 +414,7 @@ private fun CartLineCard(item: CartItem, onUpdateQty: (String, Int) -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(item.medicineName, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                 Text(
-                    item.vendorName,
+                    item.sellerName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1

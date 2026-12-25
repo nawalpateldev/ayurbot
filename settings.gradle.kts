@@ -24,4 +24,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "Ayurbot"
 
+include(":core")
 include(":app")
+include(":sellers")

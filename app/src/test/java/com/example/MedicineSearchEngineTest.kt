@@ -1,7 +1,7 @@
 package com.example
 
 import com.example.data.model.Medicine
-import com.example.data.model.Vendor
+import com.example.data.model.Seller
 import com.example.data.search.MedicineSearchEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -9,14 +9,14 @@ import org.junit.Test
 
 class MedicineSearchEngineTest {
 
-    private val vendorNair = Vendor(
+    private val sellerNair = Seller(
         id = "v_nair",
         name = "Vaidhya Madhavan Nair",
         specialty = "Rasayana & Panchakarma",
         region = "Thrissur, Kerala"
     )
 
-    private val vendorDevbhoomi = Vendor(
+    private val sellerDevbhoomi = Seller(
         id = "v_dev",
         name = "Devbhoomi Herbals Co-op",
         specialty = "Mountain Botanicals",
@@ -25,8 +25,8 @@ class MedicineSearchEngineTest {
 
     private val ashwagandha = Medicine(
         id = "m_ashwa",
-        vendorId = "v_dev",
-        vendorName = "Devbhoomi Herbals Co-op",
+        sellerId = "v_dev",
+        sellerName = "Devbhoomi Herbals Co-op",
         name = "Ashwagandha Rasayana",
         brandName = "Devbhoomi Pure",
         category = "rasayana",
@@ -40,8 +40,8 @@ class MedicineSearchEngineTest {
 
     private val triphala = Medicine(
         id = "m_triphala",
-        vendorId = "v_dev",
-        vendorName = "Devbhoomi Herbals Co-op",
+        sellerId = "v_dev",
+        sellerName = "Devbhoomi Herbals Co-op",
         name = "Organic Triphala Churna",
         brandName = "Devbhoomi Pure",
         category = "churna",
@@ -55,8 +55,8 @@ class MedicineSearchEngineTest {
 
     private val kumkumadi = Medicine(
         id = "m_kumkumadi",
-        vendorId = "v_nair",
-        vendorName = "Vaidhya Madhavan Nair",
+        sellerId = "v_nair",
+        sellerName = "Vaidhya Madhavan Nair",
         name = "Kumkumadi Taila Elixir",
         brandName = "Nair Classical",
         category = "taila",
@@ -69,40 +69,40 @@ class MedicineSearchEngineTest {
     )
 
     private val catalog = listOf(ashwagandha, triphala, kumkumadi)
-    private val vendors = listOf(vendorNair, vendorDevbhoomi)
+    private val sellers = listOf(sellerNair, sellerDevbhoomi)
 
     @Test
-    fun searchByVaidhyaReturnsOnlyThatVaidhyaMedicines() {
-        val results = MedicineSearchEngine.searchAndRank(catalog, vendors, "Madhavan")
+    fun searchBySellerReturnsOnlyThatSellerMedicines() {
+        val results = MedicineSearchEngine.searchAndRank(catalog, sellers, "Madhavan")
         assertEquals(listOf("m_kumkumadi"), results.map { it.medicine.id })
-        assertTrue(results.first().matchedFields.contains("Vaidhya"))
+        assertTrue(results.first().matchedFields.contains("Seller"))
     }
 
     @Test
     fun searchByBrandMatchesExactBrandMedicines() {
-        val results = MedicineSearchEngine.searchAndRank(catalog, vendors, "Nair Classical")
+        val results = MedicineSearchEngine.searchAndRank(catalog, sellers, "Nair Classical")
         assertEquals(listOf("m_kumkumadi"), results.map { it.medicine.id })
         assertTrue(results.first().matchedFields.contains("Brand"))
     }
 
     @Test
     fun searchBySymptomAndDiseaseExcludesUnrelatedMedicines() {
-        val bloatResults = MedicineSearchEngine.searchAndRank(catalog, vendors, "bloating")
+        val bloatResults = MedicineSearchEngine.searchAndRank(catalog, sellers, "bloating")
         assertEquals(listOf("m_triphala"), bloatResults.map { it.medicine.id })
         assertTrue(bloatResults.first().matchedFields.contains("Symptom"))
 
-        val diseaseResults = MedicineSearchEngine.searchAndRank(catalog, vendors, "hyperpigmentation")
+        val diseaseResults = MedicineSearchEngine.searchAndRank(catalog, sellers, "hyperpigmentation")
         assertEquals(listOf("m_kumkumadi"), diseaseResults.map { it.medicine.id })
         assertTrue(diseaseResults.first().matchedFields.contains("Disease"))
     }
 
     @Test
     fun searchByUsageAndDescriptionMatchesRelevantOnly() {
-        val usageResults = MedicineSearchEngine.searchAndRank(catalog, vendors, "bowel cleansing")
+        val usageResults = MedicineSearchEngine.searchAndRank(catalog, sellers, "bowel cleansing")
         assertEquals(listOf("m_triphala"), usageResults.map { it.medicine.id })
         assertTrue(usageResults.first().matchedFields.contains("Use"))
 
-        val descResults = MedicineSearchEngine.searchAndRank(catalog, vendors, "bronze vessels")
+        val descResults = MedicineSearchEngine.searchAndRank(catalog, sellers, "bronze vessels")
         assertEquals(listOf("m_kumkumadi"), descResults.map { it.medicine.id })
         assertTrue(descResults.first().matchedFields.contains("Description"))
     }
@@ -110,25 +110,25 @@ class MedicineSearchEngineTest {
     @Test
     fun wordBoundaryPreventsFalseSubstringNoise() {
         // "gas" must match Triphala (symptom: "gas"), NOT Ashwagandha (description contains "sugar")
-        val results = MedicineSearchEngine.searchAndRank(catalog, vendors, "gas")
+        val results = MedicineSearchEngine.searchAndRank(catalog, sellers, "gas")
         assertEquals(listOf("m_triphala"), results.map { it.medicine.id })
     }
 
     @Test
     fun multiWordQueryRequiresAllKeywordsToMatch() {
-        val match = MedicineSearchEngine.searchAndRank(catalog, vendors, "stress for sleep")
+        val match = MedicineSearchEngine.searchAndRank(catalog, sellers, "stress for sleep")
         assertEquals(listOf("m_ashwa"), match.map { it.medicine.id })
 
-        val noMatch = MedicineSearchEngine.searchAndRank(catalog, vendors, "stress glowing")
+        val noMatch = MedicineSearchEngine.searchAndRank(catalog, sellers, "stress glowing")
         assertTrue(noMatch.isEmpty())
 
-        val absentKeyword = MedicineSearchEngine.searchAndRank(catalog, vendors, "arthritis")
+        val absentKeyword = MedicineSearchEngine.searchAndRank(catalog, sellers, "arthritis")
         assertTrue(absentKeyword.isEmpty())
     }
 
     @Test
     fun blankQueryReturnsAllMedicinesWithoutMatchBadges() {
-        val results = MedicineSearchEngine.searchAndRank(catalog, vendors, "   ")
+        val results = MedicineSearchEngine.searchAndRank(catalog, sellers, "   ")
         assertEquals(3, results.size)
         assertTrue(results.all { it.matchedFields.isEmpty() })
     }

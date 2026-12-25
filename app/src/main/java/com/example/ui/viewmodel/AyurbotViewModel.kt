@@ -10,10 +10,12 @@ import com.example.data.model.OrderRecord
 import com.example.data.model.OrderStatus
 import com.example.data.model.PaymentGateway
 import com.example.data.model.PendingSignupDraft
+import com.example.data.model.REVIEW_TARGET_MEDICINE
+import com.example.data.model.REVIEW_TARGET_SELLER
 import com.example.data.model.Review
+import com.example.data.model.Seller
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
-import com.example.data.model.Vendor
 import com.example.data.repository.AyurbotRepository
 import com.example.data.sample.AyurbotSampleData
 import com.example.ui.components.UiState
@@ -32,25 +34,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class MobileAppMode(val key: String, val appTitle: String, val label: String) {
-    CUSTOMER("customer", "Ayurbot", "Customer App"),
-    VENDOR("vendor", "Ayurbot Partner", "Vendor App")
-}
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class AyurbotViewModel(
     private val repository: AyurbotRepository,
     val currentUserId: String,
-    initialRole: UserRole,
     initialSignupDraft: PendingSignupDraft? = null
 ) : ViewModel() {
 
     val paymentRegistry = repository.paymentRegistry
-
-    private val _appMode = MutableStateFlow(
-        if (initialRole == UserRole.VENDOR) MobileAppMode.VENDOR else MobileAppMode.CUSTOMER
-    )
-    val appMode: StateFlow<MobileAppMode> = _appMode.asStateFlow()
 
     private val _feedback = MutableStateFlow<String?>(null)
     val feedback: StateFlow<String?> = _feedback.asStateFlow()
@@ -98,10 +89,9 @@ class AyurbotViewModel(
         _retryTick.flatMapLatest { repository.observeUserProfile(currentUserId) }
             .toUiStateFlow("profile")
 
-    // === Customer App Streams (ONLY approved vendors & approved medicines; falls back to sample catalog if empty!) ===
-    private val rawApprovedVendors: StateFlow<UiState<List<Vendor>>> =
-        _retryTick.flatMapLatest { repository.observeApprovedVendors(currentUserId) }
-            .toUiStateFlow("approved_vendors")
+    private val rawApprovedSellers: StateFlow<UiState<List<Seller>>> =
+        _retryTick.flatMapLatest { repository.observeApprovedSellers(currentUserId) }
+            .toUiStateFlow("approved_sellers")
 
     private val rawApprovedMedicines: StateFlow<UiState<List<Medicine>>> =
         _retryTick.flatMapLatest { repository.observeApprovedMedicines(currentUserId) }
@@ -116,11 +106,11 @@ class AyurbotViewModel(
                 initialValue = false
             )
 
-    val approvedVendors: StateFlow<UiState<List<Vendor>>> =
-        rawApprovedVendors
+    val approvedSellers: StateFlow<UiState<List<Seller>>> =
+        rawApprovedSellers
             .map { state ->
                 if (state is UiState.Success && state.data.isEmpty()) {
-                    UiState.Success(AyurbotSampleData.sampleVendors)
+                    UiState.Success(AyurbotSampleData.sampleSellers)
                 } else state
             }
             .stateIn(
@@ -149,23 +139,23 @@ class AyurbotViewModel(
 
     val medicineReviews: StateFlow<UiState<List<Review>>> =
         combine(
-            _retryTick.flatMapLatest { repository.observeReviewsByType(currentUserId, "medicine") }
+            _retryTick.flatMapLatest { repository.observeReviewsByType(currentUserId, REVIEW_TARGET_MEDICINE) }
                 .catch { emit(emptyList()) },
             _sampleReviews
         ) { live, local ->
             val base = if (live.isEmpty()) AyurbotSampleData.sampleMedicineReviews else live
-            local.filter { it.targetType == "medicine" } + base
+            local.filter { it.targetType == REVIEW_TARGET_MEDICINE } + base
         }.toUiStateFlow("medicine_reviews")
 
-    val vendorReviews: StateFlow<UiState<List<Review>>> =
+    val sellerReviews: StateFlow<UiState<List<Review>>> =
         combine(
-            _retryTick.flatMapLatest { repository.observeReviewsByType(currentUserId, "vendor") }
+            _retryTick.flatMapLatest { repository.observeReviewsByType(currentUserId, REVIEW_TARGET_SELLER) }
                 .catch { emit(emptyList()) },
             _sampleReviews
         ) { live, local ->
-            val base = if (live.isEmpty()) AyurbotSampleData.sampleVendorReviews else live
-            local.filter { it.targetType == "vendor" } + base
-        }.toUiStateFlow("vendor_reviews")
+            val base = if (live.isEmpty()) AyurbotSampleData.sampleSellerReviews else live
+            local.filter { it.targetType == REVIEW_TARGET_SELLER } + base
+        }.toUiStateFlow("seller_reviews")
 
     val cartItems: StateFlow<UiState<List<CartItem>>> =
         combine(
@@ -213,25 +203,11 @@ class AyurbotViewModel(
             initialValue = UiState.Loading
         )
 
-    // === Vendor App Streams ===
-    val myVendors: StateFlow<UiState<List<Vendor>>> =
-        _retryTick.flatMapLatest { repository.observeMyVendors(currentUserId) }
-            .toUiStateFlow("my_vendors")
-
-    val myMedicines: StateFlow<UiState<List<Medicine>>> =
-        _retryTick.flatMapLatest { repository.observeMyMedicines(currentUserId) }
-            .toUiStateFlow("my_medicines")
-
-    val vendorOrders: StateFlow<UiState<List<OrderRecord>>> =
-        _retryTick.flatMapLatest { repository.observeVendorOrders(currentUserId) }
-            .toUiStateFlow("vendor_orders")
-
     init {
         viewModelScope.launch {
-            val safeRole = if (initialRole == UserRole.VENDOR) UserRole.VENDOR else UserRole.CUSTOMER
             repository.ensureUserProfile(
                 displayNameFallback = "Ayurbot Member",
-                preferredRole = safeRole,
+                preferredRole = UserRole.CUSTOMER,
                 signupDraft = initialSignupDraft
             ).onFailure {
                 _feedback.value = it.localizedMessage ?: "Could not initialize account profile."
@@ -242,11 +218,6 @@ class AyurbotViewModel(
     fun retryAll() {
         _retryTick.value += 1
         _feedback.value = "Refreshing live data..."
-    }
-
-    fun switchAppMode(mode: MobileAppMode) {
-        _appMode.value = mode
-        _feedback.value = "Switched to ${mode.label}"
     }
 
     fun clearFeedback() {
@@ -284,7 +255,6 @@ class AyurbotViewModel(
         }
     }
 
-    // === Account Profile & Customer Signup Details ===
     fun updateProfile(
         firstName: String,
         lastName: String,
@@ -302,7 +272,6 @@ class AyurbotViewModel(
         )
     }
 
-    // === Customer Wishlist ===
     fun toggleWishlist(medicineId: String) {
         val shouldSave = medicineId !in wishlistIds.value
         if (AyurbotSampleData.isSampleId(medicineId)) {
@@ -336,7 +305,6 @@ class AyurbotViewModel(
         }
     }
 
-    // === Customer Cart & Orders ===
     fun addToCart(medicine: Medicine, qty: Int = 1) {
         if (AyurbotSampleData.isSampleId(medicine.id)) {
             val maxAllowed = medicine.maxOrderableQty()
@@ -360,9 +328,9 @@ class AyurbotViewModel(
                         id = medicine.id,
                         medicineId = medicine.id,
                         medicineName = medicine.name,
-                        vendorId = medicine.vendorId,
-                        vendorOwnerUid = medicine.vendorOwnerUid,
-                        vendorName = medicine.vendorName,
+                        sellerId = medicine.sellerId,
+                        sellerOwnerUid = medicine.sellerOwnerUid,
+                        sellerName = medicine.sellerName,
                         unitPriceInr = medicine.priceInr,
                         unitLabel = medicine.unitLabel,
                         imageKey = medicine.imageKey,
@@ -459,9 +427,9 @@ class AyurbotViewModel(
                         customerName = customerName,
                         shippingAddress = shippingAddress,
                         contactPhone = contactPhone,
-                        vendorId = item.vendorId,
-                        vendorOwnerUid = item.vendorOwnerUid,
-                        vendorName = item.vendorName,
+                        sellerId = item.sellerId,
+                        sellerOwnerUid = item.sellerOwnerUid,
+                        sellerName = item.sellerName,
                         medicineId = item.medicineId,
                         medicineName = item.medicineName,
                         quantity = item.quantity,
@@ -472,7 +440,7 @@ class AyurbotViewModel(
                         paymentGatewayName = gateway.displayName,
                         paymentStatus = if (gateway.providerType == "cod") "cod_due" else "paid",
                         paymentReference = "PREVIEW-${(now % 100000).toString().padStart(5, '0')}",
-                        orderStatus = OrderStatus.DELIVERED.key, // Allows testing delivered photo reviews immediately!
+                        orderStatus = OrderStatus.DELIVERED.key,
                         courierName = "BlueDart Ayurveda Express",
                         trackingId = "AYB-PREVIEW-${100 + idx}",
                         dispatchNote = "Preview order placed on sample catalog",
@@ -512,7 +480,6 @@ class AyurbotViewModel(
         }
     }
 
-    // === Dual Photo Reviews (Medicines & Sellers/Vaidhyas) ===
     fun submitReview(
         targetType: String,
         targetId: String,
@@ -542,59 +509,5 @@ class AyurbotViewModel(
         runAction("Thank you for reviewing $targetName.") {
             repository.submitReview(targetType, targetId, targetName, rating, comment, currentName, photoUrls)
         }
-    }
-
-    // === Vendor App Actions ===
-    fun registerVendor(
-        name: String,
-        vendorType: String,
-        specialty: String,
-        region: String,
-        licenseNumber: String,
-        bio: String,
-        imageKey: String
-    ) = runAction("Vendor profile submitted — awaiting Admin Web approval.") {
-        repository.registerVendor(name, vendorType, specialty, region, licenseNumber, bio, imageKey)
-    }
-
-    fun saveMedicine(
-        vendor: Vendor,
-        existingMedicineId: String?,
-        name: String,
-        brandName: String,
-        category: String,
-        doshaSuitability: String,
-        description: String,
-        symptoms: String,
-        diseases: String,
-        usageInstructions: String,
-        ingredients: String,
-        dosage: String,
-        priceInr: Double,
-        stockQty: Long,
-        unitLabel: String,
-        imageKey: String
-    ) = runAction("Medicine saved as Pending until approved on Admin Web Dashboard.") {
-        repository.saveVendorMedicine(
-            vendor, existingMedicineId, name, brandName, category, doshaSuitability,
-            description, symptoms, diseases, usageInstructions, ingredients, dosage,
-            priceInr, stockQty, unitLabel, imageKey
-        )
-    }
-
-    fun deleteMedicine(medicineId: String) = runAction("Medicine removed.") {
-        repository.deleteMedicine(medicineId)
-    }
-
-    fun advanceOrderStatus(
-        orderId: String,
-        newStatus: OrderStatus,
-        note: String,
-        courierName: String? = null,
-        trackingId: String? = null,
-        dispatchNote: String? = null,
-        paymentStatus: String? = null
-    ) = runAction("Order updated to ${newStatus.label}.") {
-        repository.updateOrderTracking(orderId, newStatus, note, paymentStatus, courierName, trackingId, dispatchNote)
     }
 }

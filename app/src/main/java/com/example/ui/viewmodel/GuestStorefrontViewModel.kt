@@ -5,8 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.CartItem
 import com.example.data.model.Medicine
+import com.example.data.model.REVIEW_TARGET_MEDICINE
+import com.example.data.model.REVIEW_TARGET_SELLER
 import com.example.data.model.Review
-import com.example.data.model.Vendor
+import com.example.data.model.Seller
 import com.example.data.repository.AyurbotRepository
 import com.example.data.sample.AyurbotSampleData
 import com.example.ui.components.UiState
@@ -23,13 +25,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
-/**
- * Unauthenticated Guest Storefront ViewModel.
- *
- * Strictly observes ONLY publicly readable, admin-approved catalog data
- * (approved vendors, approved medicines, public reviews) plus in-memory guest cart,
- * guest wishlist, and recently viewed IDs. Never queries PII, orders, or payment gateways.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 class GuestStorefrontViewModel(
     private val repository: AyurbotRepository
@@ -75,9 +70,9 @@ class GuestStorefrontViewModel(
                 initialValue = UiState.Loading
             )
 
-    private val rawApprovedVendors: StateFlow<UiState<List<Vendor>>> =
-        _retryTick.flatMapLatest { repository.observeApprovedVendors(userId = null) }
-            .toUiStateFlow("public_vendors")
+    private val rawApprovedSellers: StateFlow<UiState<List<Seller>>> =
+        _retryTick.flatMapLatest { repository.observeApprovedSellers(userId = null) }
+            .toUiStateFlow("public_sellers")
 
     private val rawApprovedMedicines: StateFlow<UiState<List<Medicine>>> =
         _retryTick.flatMapLatest { repository.observeApprovedMedicines(userId = null) }
@@ -92,11 +87,11 @@ class GuestStorefrontViewModel(
                 initialValue = false
             )
 
-    val approvedVendors: StateFlow<UiState<List<Vendor>>> =
-        rawApprovedVendors
+    val approvedSellers: StateFlow<UiState<List<Seller>>> =
+        rawApprovedSellers
             .map { state ->
                 if (state is UiState.Success && state.data.isEmpty()) {
-                    UiState.Success(AyurbotSampleData.sampleVendors)
+                    UiState.Success(AyurbotSampleData.sampleSellers)
                 } else state
             }
             .stateIn(
@@ -119,14 +114,14 @@ class GuestStorefrontViewModel(
             )
 
     val medicineReviews: StateFlow<UiState<List<Review>>> =
-        _retryTick.flatMapLatest { repository.observeReviewsByType(userId = null, targetType = "medicine") }
+        _retryTick.flatMapLatest { repository.observeReviewsByType(userId = null, targetType = REVIEW_TARGET_MEDICINE) }
             .map { list -> if (list.isEmpty()) AyurbotSampleData.sampleMedicineReviews else list }
             .toUiStateFlow("public_med_reviews")
 
-    val vendorReviews: StateFlow<UiState<List<Review>>> =
-        _retryTick.flatMapLatest { repository.observeReviewsByType(userId = null, targetType = "vendor") }
-            .map { list -> if (list.isEmpty()) AyurbotSampleData.sampleVendorReviews else list }
-            .toUiStateFlow("public_vendor_reviews")
+    val sellerReviews: StateFlow<UiState<List<Review>>> =
+        _retryTick.flatMapLatest { repository.observeReviewsByType(userId = null, targetType = REVIEW_TARGET_SELLER) }
+            .map { list -> if (list.isEmpty()) AyurbotSampleData.sampleSellerReviews else list }
+            .toUiStateFlow("public_seller_reviews")
 
     fun retryAll() {
         _retryTick.value += 1
@@ -184,9 +179,9 @@ class GuestStorefrontViewModel(
                     id = medicine.id,
                     medicineId = medicine.id,
                     medicineName = medicine.name,
-                    vendorId = medicine.vendorId,
-                    vendorOwnerUid = medicine.vendorOwnerUid,
-                    vendorName = medicine.vendorName,
+                    sellerId = medicine.sellerId,
+                    sellerOwnerUid = medicine.sellerOwnerUid,
+                    sellerName = medicine.sellerName,
                     unitPriceInr = medicine.priceInr,
                     unitLabel = medicine.unitLabel,
                     imageKey = medicine.imageKey,

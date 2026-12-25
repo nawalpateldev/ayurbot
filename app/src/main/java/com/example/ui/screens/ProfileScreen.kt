@@ -20,10 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -47,14 +47,12 @@ import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
-import com.example.ui.viewmodel.MobileAppMode
 
 @Composable
 fun ProfileScreen(
     profile: UserProfile?,
-    appMode: MobileAppMode,
     isBusy: Boolean,
-    onSwitchAppMode: (MobileAppMode) -> Unit,
+    onOpenSellersApp: () -> Unit,
     onSaveProfile: (
         firstName: String,
         lastName: String,
@@ -89,8 +87,6 @@ fun ProfileScreen(
         mutableStateOf(DoshaType.fromKey(profile?.doshaProfile))
     }
 
-    val otherMode = if (appMode == MobileAppMode.CUSTOMER) MobileAppMode.VENDOR else MobileAppMode.CUSTOMER
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp, 14.dp, 16.dp, 100.dp),
@@ -113,7 +109,7 @@ fun ProfileScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                if (appMode == MobileAppMode.VENDOR) Icons.Rounded.Storefront else Icons.Rounded.Person,
+                                Icons.Rounded.Person,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSecondary,
                                 modifier = Modifier.size(28.dp)
@@ -134,7 +130,7 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         StatusPill(
-                            label = appMode.label.uppercase(),
+                            label = "CUSTOMER ACCOUNT",
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.primary
                         )
@@ -143,7 +139,7 @@ fun ProfileScreen(
             }
         }
 
-        // Dedicated App Switcher (Customer App <-> Vendor App)
+        // Cross-link to the dedicated standalone Ayurbot Sellers app
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -155,22 +151,46 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.padding(14.dp)
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Switch Mobile Experience", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Preview the separate ${otherMode.label} (${otherMode.appTitle}) workspace.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Rounded.Storefront,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("Sell on Ayurbot", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Manage clinics, formulations & dispatch in the separate Ayurbot Sellers app.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
-                        onClick = { onSwitchAppMode(otherMode) },
-                        modifier = Modifier.testTag("switch_app_mode_button")
+                        onClick = onOpenSellersApp,
+                        modifier = Modifier.testTag("open_sellers_app_button")
                     ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(
+                            Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Spacer(Modifier.width(4.dp))
-                        Text(if (otherMode == MobileAppMode.VENDOR) "Vendor" else "Customer")
+                        Text("Open")
                     }
                 }
             }
@@ -287,8 +307,7 @@ fun ProfileScreen(
                             if (validationError == null) {
                                 onSaveProfile(
                                     firstName, lastName, phone, address, city,
-                                    stateName, country, pincode, dosha,
-                                    if (appMode == MobileAppMode.VENDOR) UserRole.VENDOR else UserRole.CUSTOMER
+                                    stateName, country, pincode, dosha, UserRole.CUSTOMER
                                 )
                             }
                         },
@@ -305,7 +324,6 @@ fun ProfileScreen(
             }
         }
 
-        // Read-only notice confirming Admin is strictly Web-Only
         item {
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -324,7 +342,7 @@ fun ProfileScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "Admin Console is web-only (admin.ayurbot.in). Vendor/medicine approvals and payment gateway configuration are not available in mobile apps.",
+                        text = "Admin Console is web-only (admin.ayurbot.in). Seller/medicine approvals and payment gateway configuration are not available in mobile apps.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

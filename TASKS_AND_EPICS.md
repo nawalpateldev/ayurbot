@@ -63,3 +63,11 @@
 - [ ] Move `ayurbot-backend/` into its own GitHub repository, run `composer install` / `php artisan migrate --seed`, and deploy.
 - [ ] Complete live Email OTP mail driver (`AUTH_AND_OTP_SPEC.md`), Razorpay/Stripe webhooks, and S3 EXIF-stripping media worker.
 - [ ] Connect Android Retrofit/Ktor data source once `api.ayurbot.in` is deployed.
+
+## Epic 10 — Multi-Module Split (`:core`, `:app`, `:sellers`) & `Seller` Rename *(Done)*
+- [x] Restructure repository into shared `:core` library, Customer `:app` (`com.aistudio.ayurbot.krmvxa`), and standalone **Ayurbot Sellers** `:sellers` (`in.ayurbot.sellers`).
+- [x] Generate custom adaptive launcher icon for **Ayurbot Sellers** (`#BF9040` background, density PNG mipmaps, adaptive XMLs).
+- [x] Rename Kotlin models, repository APIs, search labels, UI copy, and tests from `Vendor`/`Partner` to `Seller`/`Sellers` while keeping Firestore wire keys (`vendors`, `vendorId`, `vendorOwnerUid`, `vendorName`, `vendorType`, `vendorApprovalStatus`, `role: "vendor"`, `targetType: "vendor"`) unchanged for full compatibility.
+- [x] Streamline `:app` to Customer-only (4 tabs + *"Sell on Ayurbot"* launcher to `in.ayurbot.sellers`) and build 5-tab `:sellers` app (**Clinics**, **Medicines**, **Orders**, **Reviews**, **Account**).
+- [ ] Register `in.ayurbot.sellers` (with debug, upload, and Play App Signing SHA-1/SHA-256) in Firebase Console and drop `google-services.json` into `sellers/`.
+

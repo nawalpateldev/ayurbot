@@ -17,9 +17,9 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.R as CoreR
 import com.example.data.model.CartItem
 import com.example.data.model.PendingSignupDraft
-import com.example.data.model.UserRole
 import com.example.data.repository.AyurbotRepository
 import com.example.ui.AyurbotAppShell
 import com.example.ui.GuestAppShell
@@ -47,7 +47,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AyurbotRoot() {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    var selectedPortalRole by remember { mutableStateOf(UserRole.CUSTOMER) }
     var showAuthScreen by remember { mutableStateOf(false) }
     var pendingGuestCart by remember { mutableStateOf<List<CartItem>>(emptyList()) }
     var pendingGuestWishlist by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -71,7 +70,7 @@ private fun AyurbotRoot() {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
+                val databaseId = app.getString(CoreR.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
                 GuestStorefrontViewModel(AyurbotRepository(db))
             }
@@ -83,8 +82,6 @@ private fun AyurbotRoot() {
         if (showAuthScreen) {
             BackHandler { showAuthScreen = false }
             AuthScreen(
-                selectedPortalRole = selectedPortalRole,
-                onPortalRoleChange = { selectedPortalRole = it },
                 onAuthSuccess = { draft ->
                     pendingSignupDraft = draft
                     pendingGuestCart = guestViewModel.consumeGuestCart()
@@ -94,19 +91,13 @@ private fun AyurbotRoot() {
                 }
             )
         } else {
-            // Default e-commerce experience: full storefront browsing without login!
             GuestAppShell(
                 viewModel = guestViewModel,
-                onRequestSignIn = { role ->
-                    selectedPortalRole = role
-                    showAuthScreen = true
-                }
+                onRequestSignIn = { showAuthScreen = true }
             )
         }
     } else {
         val uid = user.uid
-        // Key composition AND ViewModel by uid so signing out or switching accounts
-        // disposes listeners and initializes fresh user-scoped state cleanly.
         key(uid) {
             val ayurbotViewModel: AyurbotViewModel = viewModel(
                 key = uid,
@@ -115,12 +106,11 @@ private fun AyurbotRoot() {
                         val app = checkNotNull(this[APPLICATION_KEY]) {
                             "APPLICATION_KEY missing from CreationExtras"
                         }
-                        val databaseId = app.getString(R.string.firestore_database_id)
+                        val databaseId = app.getString(CoreR.string.firestore_database_id)
                         val db = FirebaseFirestore.getInstance(databaseId)
                         AyurbotViewModel(
                             repository = AyurbotRepository(db),
                             currentUserId = uid,
-                            initialRole = selectedPortalRole,
                             initialSignupDraft = pendingSignupDraft
                         )
                     }

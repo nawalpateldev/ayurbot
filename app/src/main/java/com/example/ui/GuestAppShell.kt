@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -43,6 +44,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -59,11 +61,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.data.model.UserRole
+import com.example.core.navigation.openAyurbotSellersApp
+import com.example.data.payment.PaymentGatewayRegistry
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.OfflineBanner
 import com.example.ui.components.UiState
@@ -89,14 +93,15 @@ private enum class GuestNavDest(
 @Composable
 fun GuestAppShell(
     viewModel: GuestStorefrontViewModel,
-    onRequestSignIn: (preferredRole: UserRole) -> Unit
+    onRequestSignIn: () -> Unit
 ) {
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val approvedVendors by viewModel.approvedVendors.collectAsStateWithLifecycle()
+    val approvedSellers by viewModel.approvedSellers.collectAsStateWithLifecycle()
     val approvedMedicines by viewModel.approvedMedicines.collectAsStateWithLifecycle()
     val medicineReviews by viewModel.medicineReviews.collectAsStateWithLifecycle()
-    val vendorReviews by viewModel.vendorReviews.collectAsStateWithLifecycle()
+    val sellerReviews by viewModel.sellerReviews.collectAsStateWithLifecycle()
     val guestCart by viewModel.guestCart.collectAsStateWithLifecycle()
     val wishlistIds by viewModel.guestWishlistIds.collectAsStateWithLifecycle()
     val recentlyViewedIds by viewModel.recentlyViewedIds.collectAsStateWithLifecycle()
@@ -165,7 +170,7 @@ fun GuestAppShell(
                     },
                     actions = {
                         TextButton(
-                            onClick = { onRequestSignIn(UserRole.CUSTOMER) },
+                            onClick = onRequestSignIn,
                             modifier = Modifier.testTag("top_bar_sign_in_button")
                         ) {
                             Icon(
@@ -238,13 +243,16 @@ fun GuestAppShell(
                             .widthIn(max = 760.dp)
                             .fillMaxSize()
                     ) {
-                        OfflineBanner(isOnline = isOnline)
+                        OfflineBanner(
+                            isOnline = isOnline,
+                            message = "You're offline. Showing cached data — reconnect to place orders."
+                        )
                         when (currentDest) {
                             GuestNavDest.SHOP -> StorefrontScreen(
                                 medicinesState = approvedMedicines,
-                                vendorsState = approvedVendors,
+                                sellersState = approvedSellers,
                                 medicineReviewsState = medicineReviews,
-                                vendorReviewsState = vendorReviews,
+                                sellerReviewsState = sellerReviews,
                                 deliveryCity = "",
                                 searchQuery = searchQuery,
                                 selectedCategory = selectedCategory,
@@ -261,10 +269,10 @@ fun GuestAppShell(
                                 onAddToCart = { med -> viewModel.addToGuestCart(med) },
                                 onBuyNow = { med ->
                                     viewModel.addToGuestCart(med)
-                                    onRequestSignIn(UserRole.CUSTOMER)
+                                    onRequestSignIn()
                                 },
                                 onSubmitReview = { _, _, _, _, _, _ ->
-                                    onRequestSignIn(UserRole.CUSTOMER)
+                                    onRequestSignIn()
                                 }
                             )
 
@@ -272,21 +280,21 @@ fun GuestAppShell(
                                 cartState = UiState.Success(guestCart),
                                 gatewaysState = UiState.Success(emptyList()),
                                 profile = null,
-                                paymentRegistry = com.example.data.payment.PaymentGatewayRegistry(),
+                                paymentRegistry = PaymentGatewayRegistry(),
                                 isBusy = false,
                                 isGuest = true,
-                                onRequireSignIn = { onRequestSignIn(UserRole.CUSTOMER) },
+                                onRequireSignIn = onRequestSignIn,
                                 onUpdateQty = viewModel::updateGuestCartQty,
-                                onPlaceOrder = { _, _, _, _, _ -> onRequestSignIn(UserRole.CUSTOMER) },
+                                onPlaceOrder = { _, _, _, _, _ -> onRequestSignIn() },
                                 onBrowseStore = { currentDest = GuestNavDest.SHOP }
                             )
 
                             GuestNavDest.ORDERS -> EmptyStatePanel(
                                 icon = Icons.Rounded.LocalShipping,
                                 title = "Sign in to track your orders",
-                                subtitle = "View live fulfillment updates from Placed to Delivered and rate your medicines & Vaidhyas.",
+                                subtitle = "View live fulfillment updates from Placed to Delivered and rate your medicines & sellers.",
                                 actionLabel = "Sign In / Sign Up",
-                                onAction = { onRequestSignIn(UserRole.CUSTOMER) }
+                                onAction = onRequestSignIn
                             )
 
                             GuestNavDest.ACCOUNT -> Column(
@@ -319,14 +327,14 @@ fun GuestAppShell(
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = "Sign in with Google to place orders, track deliveries, save addresses, or open the Ayurbot Partner (Vendor) app.",
+                                    text = "Sign in with Google to place orders, track deliveries, save addresses, and share photo reviews.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(Modifier.height(24.dp))
                                 Button(
-                                    onClick = { onRequestSignIn(UserRole.CUSTOMER) },
+                                    onClick = onRequestSignIn,
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -336,12 +344,19 @@ fun GuestAppShell(
                                 ) {
                                     Text("Customer Sign In / Sign Up")
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                TextButton(
-                                    onClick = { onRequestSignIn(UserRole.VENDOR) },
-                                    modifier = Modifier.testTag("guest_vendor_login_button")
+                                Spacer(Modifier.height(12.dp))
+                                OutlinedButton(
+                                    onClick = { openAyurbotSellersApp(context) },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 360.dp)
+                                        .height(50.dp)
+                                        .testTag("guest_open_sellers_app_button")
                                 ) {
-                                    Text("Are you a Vaidhya or Vendor? Sign in here")
+                                    Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Sell on Ayurbot (Open Sellers App)")
                                 }
                             }
                         }

@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.OrderRecord
 import com.example.data.model.OrderStatus
+import com.example.data.model.REVIEW_TARGET_MEDICINE
+import com.example.data.model.REVIEW_TARGET_SELLER
 import com.example.ui.components.ConfirmDialog
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.LoadingPanel
@@ -104,10 +106,10 @@ fun OrdersScreen(
                         order = order,
                         onCancelClick = { cancelTarget = order },
                         onRateMedicine = {
-                            reviewTarget = Triple("medicine", order.medicineId, order.medicineName)
+                            reviewTarget = Triple(REVIEW_TARGET_MEDICINE, order.medicineId, order.medicineName)
                         },
-                        onRateVendor = {
-                            reviewTarget = Triple("vendor", order.vendorId, order.vendorName)
+                        onRateSeller = {
+                            reviewTarget = Triple(REVIEW_TARGET_SELLER, order.sellerId, order.sellerName)
                         }
                     )
                 }
@@ -117,7 +119,7 @@ fun OrdersScreen(
 
     reviewTarget?.let { (type, id, name) ->
         WriteReviewDialog(
-            title = if (type == "medicine") "Rate Medicine" else "Rate Seller / Vaidhya",
+            title = if (type == REVIEW_TARGET_MEDICINE) "Rate Medicine" else "Rate Seller / Vaidhya",
             targetSubtitle = name,
             onDismiss = { reviewTarget = null },
             onSubmit = { rating, comment, photoUrls ->
@@ -146,7 +148,7 @@ private fun CustomerOrderCard(
     order: OrderRecord,
     onCancelClick: () -> Unit,
     onRateMedicine: () -> Unit,
-    onRateVendor: () -> Unit
+    onRateSeller: () -> Unit
 ) {
     val status = OrderStatus.fromKey(order.orderStatus)
     var showInvoice by remember { mutableStateOf(false) }
@@ -183,7 +185,7 @@ private fun CustomerOrderCard(
                     )
                     Text(order.medicineName, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "${order.vendorName} • Qty ${order.quantity}",
+                        "${order.sellerName} • Qty ${order.quantity}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -333,10 +335,10 @@ private fun CustomerOrderCard(
                         Text("Rate Medicine", maxLines = 1)
                     }
                     OutlinedButton(
-                        onClick = onRateVendor,
+                        onClick = onRateSeller,
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("order_rate_vendor_${order.id}")
+                            .testTag("order_rate_seller_${order.id}")
                     ) {
                         Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
