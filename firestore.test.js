@@ -562,3 +562,178 @@ test("Dual reviews for medicines and vendors enforce ownership and bounds", asyn
     otherDb.collection("reviews").where("targetType", "==", "medicine").get()
   );
 });
+
+test("Wishlist isolation, photoUrls cap, courier tracking, moderationNote restriction, and atomic stock decrement", async () => {
+  const aliceDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const vendorDb = testEnv.authenticatedContext(VENDOR_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const adminDb = testEnv
+    .authenticatedContext("admin_uid", { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const ts = nowMinus(5000);
+
+  // Wishlist owner scoping + immutable updates
+  await assertSucceeds(
+    aliceDb.collection("users").doc(CUSTOMER_UID).collection("wishlist").doc("med_1").set({
+      medicineId: "med_1",
+      createdAt: ts,
+    })
+  );
+  await assertFails(
+    otherDb.collection("users").doc(CUSTOMER_UID).collection("wishlist").doc("med_1").get()
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(CUSTOMER_UID).collection("wishlist").doc("med_1").update({
+      medicineId: "med_2",
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(CUSTOMER_UID).collection("wishlist").doc("med_1").delete()
+  );
+
+  // Review photoUrls allowed up to 3, denied at 4
+  await assertSucceeds(
+    aliceDb.collection("reviews").doc("rev_photos_ok").set({
+      targetType: "medicine",
+      targetId: "med_1",
+      targetName: "Triphala Churna",
+      authorUserId: CUSTOMER_UID,
+      authorName: "Alice Sharma",
+      rating: 5,
+      comment: "Glass jar arrived sealed and intact.",
+      photoUrls: [
+        "data:image/jpeg;base64,abc",
+        "data:image/jpeg;base64,def",
+        "data:image/jpeg;base64,ghi",
+      ],
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("reviews").doc("rev_photos_too_many").set({
+      targetType: "medicine",
+      targetId: "med_1",
+      targetName: "Triphala Churna",
+      authorUserId: CUSTOMER_UID,
+      authorName: "Alice Sharma",
+      rating: 5,
+      comment: "Too many photos attached.",
+      photoUrls: ["p1", "p2", "p3", "p4"],
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Seed approved vendor + approved medicine + placed order
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("vendors").doc("v_1").set({
+      ownerUserId: VENDOR_UID,
+      name: "Vaidhya One",
+      vendorType: "vaidhya",
+      specialty: "Digestive Care",
+      region: "Kerala",
+      licenseNumber: "AYUSH-111",
+      imageKey: "clinic",
+      approvalStatus: "approved",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("medicines").doc("m_1").set({
+      vendorId: "v_1",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya One",
+      vendorType: "vaidhya",
+      name: "Triphala Churna",
+      category: "churna",
+      doshaSuitability: "tridosha",
+      description: "Digestive blend.",
+      priceInr: 250,
+      stockQty: 10,
+      unitLabel: "100g",
+      imageKey: "churna",
+      approvalStatus: "approved",
+      vendorApprovalStatus: "approved",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("orders").doc("o_ship").set({
+      customerUserId: CUSTOMER_UID,
+      customerName: "Alice Sharma",
+      shippingAddress: "14 Neem Grove, Pune 411001",
+      vendorId: "v_1",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya One",
+      medicineId: "m_1",
+      medicineName: "Triphala Churna",
+      quantity: 2,
+      unitPriceInr: 250,
+      gatewayFeeInr: 0,
+      totalInr: 500,
+      paymentGatewayCode: "cod",
+      paymentGatewayName: "COD",
+      paymentStatus: "cod_due",
+      paymentReference: "PAY-SHIP-1",
+      orderStatus: "packed",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  // Customer checkout transaction may decrement stockQty ONLY
+  await assertSucceeds(
+    aliceDb.collection("medicines").doc("m_1").update({
+      stockQty: 8,
+      updatedAt: nowMinus(500),
+    })
+  );
+  // Customer cannot increase stockQty or alter priceInr or go negative
+  await assertFails(
+    aliceDb.collection("medicines").doc("m_1").update({
+      stockQty: 99,
+      updatedAt: nowMinus(400),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("medicines").doc("m_1").update({
+      stockQty: -1,
+      updatedAt: nowMinus(400),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("medicines").doc("m_1").update({
+      stockQty: 7,
+      priceInr: 1,
+      updatedAt: nowMinus(400),
+    })
+  );
+
+  // Vendor cannot overwrite admin moderationNote; admin can
+  await assertFails(
+    vendorDb.collection("vendors").doc("v_1").update({
+      moderationNote: "Self cleared",
+      updatedAt: nowMinus(300),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("vendors").doc("v_1").update({
+      approvalStatus: "rejected",
+      moderationNote: "Please upload renewed GMP certificate.",
+      updatedAt: nowMinus(200),
+    })
+  );
+
+  // Vendor can add courierName, trackingId, dispatchNote when shipping
+  await assertSucceeds(
+    vendorDb.collection("orders").doc("o_ship").update({
+      orderStatus: "shipped",
+      courierName: "BlueDart Express",
+      trackingId: "BD123456789IN",
+      dispatchNote: "Handed over to evening pickup.",
+      trackingNote: "Shipped via BlueDart Express",
+      updatedAt: nowMinus(100),
+    })
+  );
+});
+

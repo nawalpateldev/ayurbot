@@ -76,7 +76,7 @@ service cloud.firestore {
 
     function isValidVendor(data) {
       return data.keys().hasAll(['ownerUserId', 'name', 'vendorType', 'specialty', 'region', 'licenseNumber', 'imageKey', 'approvalStatus', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerUserId', 'name', 'vendorType', 'specialty', 'region', 'licenseNumber', 'bio', 'imageKey', 'approvalStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerUserId', 'name', 'vendorType', 'specialty', 'region', 'licenseNumber', 'bio', 'imageKey', 'approvalStatus', 'moderationNote', 'createdAt', 'updatedAt']) &&
         data.ownerUserId is string && isValidId(data.ownerUserId) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
         data.vendorType in ['vaidhya', 'organization', 'manufacturer'] &&
@@ -86,13 +86,14 @@ service cloud.firestore {
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
         data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 40 &&
         data.approvalStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
+        (!('moderationNote' in data) || (data.moderationNote is string && data.moderationNote.size() <= 400)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
 
     function isValidMedicine(data) {
       return data.keys().hasAll(['vendorId', 'vendorOwnerUid', 'vendorName', 'vendorType', 'name', 'category', 'doshaSuitability', 'description', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'vendorApprovalStatus', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['vendorId', 'vendorOwnerUid', 'vendorName', 'vendorType', 'name', 'brandName', 'category', 'doshaSuitability', 'description', 'symptoms', 'diseases', 'usageInstructions', 'ingredients', 'dosage', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'vendorApprovalStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['vendorId', 'vendorOwnerUid', 'vendorName', 'vendorType', 'name', 'brandName', 'category', 'doshaSuitability', 'description', 'symptoms', 'diseases', 'usageInstructions', 'ingredients', 'dosage', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'vendorApprovalStatus', 'moderationNote', 'createdAt', 'updatedAt']) &&
         data.vendorId is string && isValidId(data.vendorId) &&
         data.vendorOwnerUid is string && isValidId(data.vendorOwnerUid) &&
         data.vendorName is string && data.vendorName.size() >= 2 && data.vendorName.size() <= 100 &&
@@ -113,6 +114,7 @@ service cloud.firestore {
         data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 40 &&
         data.approvalStatus in ['pending', 'approved', 'rejected'] &&
         data.vendorApprovalStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
+        (!('moderationNote' in data) || (data.moderationNote is string && data.moderationNote.size() <= 400)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -135,7 +137,7 @@ service cloud.firestore {
 
     function isValidOrder(data) {
       return data.keys().hasAll(['customerUserId', 'customerName', 'shippingAddress', 'vendorId', 'vendorOwnerUid', 'vendorName', 'medicineId', 'medicineName', 'quantity', 'unitPriceInr', 'gatewayFeeInr', 'totalInr', 'paymentGatewayCode', 'paymentGatewayName', 'paymentStatus', 'paymentReference', 'orderStatus', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['customerUserId', 'customerName', 'shippingAddress', 'contactPhone', 'vendorId', 'vendorOwnerUid', 'vendorName', 'medicineId', 'medicineName', 'quantity', 'unitPriceInr', 'gatewayFeeInr', 'totalInr', 'paymentGatewayCode', 'paymentGatewayName', 'paymentStatus', 'paymentReference', 'orderStatus', 'trackingNote', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['customerUserId', 'customerName', 'shippingAddress', 'contactPhone', 'vendorId', 'vendorOwnerUid', 'vendorName', 'medicineId', 'medicineName', 'quantity', 'unitPriceInr', 'gatewayFeeInr', 'totalInr', 'paymentGatewayCode', 'paymentGatewayName', 'paymentStatus', 'paymentReference', 'orderStatus', 'trackingNote', 'courierName', 'trackingId', 'dispatchNote', 'createdAt', 'updatedAt']) &&
         data.customerUserId is string && isValidId(data.customerUserId) &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
         data.shippingAddress is string && data.shippingAddress.size() >= 5 && data.shippingAddress.size() <= 250 &&
@@ -155,13 +157,16 @@ service cloud.firestore {
         data.paymentReference is string && data.paymentReference.size() >= 2 && data.paymentReference.size() <= 80 &&
         data.orderStatus in ['placed', 'confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered', 'cancelled'] &&
         (!('trackingNote' in data) || (data.trackingNote is string && data.trackingNote.size() <= 240)) &&
+        (!('courierName' in data) || (data.courierName is string && data.courierName.size() <= 80)) &&
+        (!('trackingId' in data) || (data.trackingId is string && data.trackingId.size() <= 80)) &&
+        (!('dispatchNote' in data) || (data.dispatchNote is string && data.dispatchNote.size() <= 240)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
 
     function isValidReview(data) {
       return data.keys().hasAll(['targetType', 'targetId', 'targetName', 'authorUserId', 'authorName', 'rating', 'comment', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['targetType', 'targetId', 'targetName', 'authorUserId', 'authorName', 'rating', 'comment', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['targetType', 'targetId', 'targetName', 'authorUserId', 'authorName', 'rating', 'comment', 'photoUrls', 'createdAt', 'updatedAt']) &&
         data.targetType in ['medicine', 'vendor'] &&
         data.targetId is string && isValidId(data.targetId) &&
         data.targetName is string && data.targetName.size() >= 2 && data.targetName.size() <= 100 &&
@@ -169,6 +174,13 @@ service cloud.firestore {
         data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
         data.rating is int && data.rating >= 1 && data.rating <= 5 &&
         data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 500 &&
+        (!('photoUrls' in data) || (
+          data.photoUrls is list &&
+          data.photoUrls.size() <= 3 &&
+          (data.photoUrls.size() < 1 || (data.photoUrls[0] is string && data.photoUrls[0].size() <= 210000)) &&
+          (data.photoUrls.size() < 2 || (data.photoUrls[1] is string && data.photoUrls[1].size() <= 210000)) &&
+          (data.photoUrls.size() < 3 || (data.photoUrls[2] is string && data.photoUrls[2].size() <= 210000))
+        )) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -187,6 +199,13 @@ service cloud.firestore {
         data.quantity is int && data.quantity >= 1 && data.quantity <= 50 &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWishlistItem(data) {
+      return data.keys().hasAll(['medicineId', 'createdAt']) &&
+        data.keys().hasOnly(['medicineId', 'createdAt']) &&
+        data.medicineId is string && isValidId(data.medicineId) &&
+        isValidTimestamp(data.createdAt);
     }
 
     // === Collection Rules ===
@@ -230,6 +249,15 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']);
         allow delete: if isSignedIn() && isValidId(cartItemId) && isOwner(userId);
+      }
+
+      match /wishlist/{medicineId} {
+        allow get: if isSignedIn() && isValidId(medicineId) && isOwner(userId);
+        allow list: if isSignedIn() && isOwner(userId);
+        allow create: if isSignedIn() && isValidId(medicineId) && isOwner(userId) &&
+          isValidWishlistItem(incoming()) && incoming().medicineId == medicineId;
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(medicineId) && isOwner(userId);
       }
     }
 
@@ -285,6 +313,14 @@ service cloud.firestore {
           existing().vendorOwnerUid == request.auth.uid &&
           incoming().approvalStatus == 'pending' &&
           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'brandName', 'category', 'doshaSuitability', 'description', 'symptoms', 'diseases', 'usageInstructions', 'ingredients', 'dosage', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'updatedAt'])
+        ) || (
+          // Signed-in customer checkout transaction: strictly decrement stockQty on approved listings only
+          existing().approvalStatus == 'approved' &&
+          existing().vendorApprovalStatus == 'approved' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['stockQty', 'updatedAt']) &&
+          incoming().stockQty is int &&
+          incoming().stockQty >= 0 &&
+          incoming().stockQty < existing().stockQty
         )
       );
       allow delete: if isSignedIn() && isValidId(medicineId) && (
@@ -327,7 +363,7 @@ service cloud.firestore {
           existing().orderStatus != 'delivered' &&
           existing().orderStatus != 'cancelled' && (
             (existing().vendorOwnerUid == request.auth.uid &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus', 'paymentStatus', 'trackingNote', 'updatedAt'])) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus', 'paymentStatus', 'trackingNote', 'courierName', 'trackingId', 'dispatchNote', 'updatedAt'])) ||
             (existing().customerUserId == request.auth.uid &&
               existing().orderStatus == 'placed' &&
               incoming().orderStatus == 'cancelled' &&

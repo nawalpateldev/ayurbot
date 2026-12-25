@@ -27,9 +27,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Eco
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Medication
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.RateReview
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Search
@@ -51,9 +54,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -89,6 +92,7 @@ import com.example.ui.components.RatingPill
 import com.example.ui.components.ReviewCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
+import com.example.ui.components.StockStatusBadge
 import com.example.ui.components.UiState
 import com.example.ui.components.WriteReviewDialog
 import com.example.ui.components.formatInr
@@ -129,12 +133,25 @@ fun StorefrontScreen(
     searchQuery: String,
     selectedCategory: String,
     selectedDosha: String,
+    wishlistIds: Set<String> = emptySet(),
+    recentlyViewedIds: List<String> = emptyList(),
+    isSampleCatalog: Boolean = false,
     onSearchChange: (String) -> Unit,
     onCategoryChange: (String) -> Unit,
     onDoshaChange: (String) -> Unit,
+    onToggleWishlist: (String) -> Unit = {},
+    onMedicineViewed: (String) -> Unit = {},
+    onRetry: () -> Unit = {},
     onAddToCart: (Medicine) -> Unit,
     onBuyNow: (Medicine) -> Unit,
-    onSubmitReview: (targetType: String, targetId: String, targetName: String, rating: Int, comment: String) -> Unit
+    onSubmitReview: (
+        targetType: String,
+        targetId: String,
+        targetName: String,
+        rating: Int,
+        comment: String,
+        photoUrls: List<String>
+    ) -> Unit
 ) {
     val medReviews = (medicineReviewsState as? UiState.Success)?.data.orEmpty()
     val vendReviews = (vendorReviewsState as? UiState.Success)?.data.orEmpty()
@@ -142,16 +159,22 @@ fun StorefrontScreen(
     val isSearching = searchQuery.isNotBlank()
 
     var sortMode by remember { mutableStateOf(StoreSortMode.FEATURED) }
+    var savedOnly by remember { mutableStateOf(false) }
     var selectedMedicine by remember { mutableStateOf<Medicine?>(null) }
     var selectedVendor by remember { mutableStateOf<Vendor?>(null) }
     var reviewTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
 
     val medicinesSuccessData = (medicinesState as? UiState.Success)?.data.orEmpty()
+    val recentlyViewedMedicines = remember(recentlyViewedIds, medicinesSuccessData) {
+        recentlyViewedIds.mapNotNull { id -> medicinesSuccessData.firstOrNull { it.id == id } }
+    }
     val sortedMatches = remember(
         medicinesSuccessData,
         vendorsList,
         selectedCategory,
         selectedDosha,
+        savedOnly,
+        wishlistIds,
         searchQuery,
         sortMode,
         medReviews
@@ -159,7 +182,8 @@ fun StorefrontScreen(
         val categoryAndDoshaFiltered = medicinesSuccessData.filter { med ->
             val matchesCat = selectedCategory == "all" || med.category == selectedCategory
             val matchesDosha = selectedDosha == "all" || med.doshaSuitability == selectedDosha
-            matchesCat && matchesDosha
+            val matchesSaved = !savedOnly || med.id in wishlistIds
+            matchesCat && matchesDosha && matchesSaved
         }
         val ranked = MedicineSearchEngine.searchAndRank(categoryAndDoshaFiltered, vendorsList, searchQuery)
         when (sortMode) {
@@ -204,13 +228,15 @@ fun StorefrontScreen(
                     )
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.primary
+                        color = if (isSampleCatalog) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
                     ) {
                         Text(
-                            text = "AYURBOT ASSURED",
+                            text = if (isSampleCatalog) "PREVIEW CATALOG" else "AYURBOT ASSURED",
                             style = MaterialTheme.typography.labelSmall,
                             color = ChampagneIvory,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            modifier = Modifier
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                .testTag(if (isSampleCatalog) "preview_catalog_pill" else "assured_pill")
                         )
                     }
                 }
@@ -347,13 +373,38 @@ fun StorefrontScreen(
             }
         }
 
-        // Sort & Dosha Filter Ribbon
+        // Sort, Saved Wishlist & Dosha Filter Ribbon
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    item {
+                        FilterChip(
+                            selected = savedOnly,
+                            onClick = { savedOnly = !savedOnly },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (savedOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    if (wishlistIds.isNotEmpty()) "Saved (${wishlistIds.size})" else "Saved",
+                                    maxLines = 1
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                                selectedLabelColor = Color.White,
+                                selectedLeadingIconColor = Color.White
+                            ),
+                            modifier = Modifier.testTag("filter_saved_wishlist")
+                        )
+                    }
                     items(StoreSortMode.entries) { mode ->
                         FilterChip(
                             selected = sortMode == mode,
@@ -376,6 +427,61 @@ fun StorefrontScreen(
                                 selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                         )
+                    }
+                }
+            }
+        }
+
+        // Recently Viewed Strip
+        if (recentlyViewedMedicines.isNotEmpty() && !isSearching) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeader(
+                        title = "Recently Viewed",
+                        subtitle = "Pick up where you left off",
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.testTag("recently_viewed_strip")
+                    ) {
+                        items(recentlyViewedMedicines, key = { "recent_${it.id}" }) { med ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .width(136.dp)
+                                    .clickable {
+                                        onMedicineViewed(med.id)
+                                        selectedMedicine = med
+                                    }
+                            ) {
+                                Column(Modifier.padding(6.dp)) {
+                                    AyurImage(
+                                        imageKey = med.imageKey,
+                                        contentDescription = med.name,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(72.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = med.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = formatInr(med.priceInr),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -404,7 +510,9 @@ fun StorefrontScreen(
                 EmptyStatePanel(
                     icon = Icons.Rounded.LocalFlorist,
                     title = "Couldn't load medicines",
-                    subtitle = medicinesState.message
+                    subtitle = medicinesState.message,
+                    actionLabel = "Retry",
+                    onAction = onRetry
                 )
             }
             is UiState.Success -> {
@@ -453,6 +561,7 @@ fun StorefrontScreen(
                                 onSearchChange("")
                                 onCategoryChange("all")
                                 onDoshaChange("all")
+                                savedOnly = false
                             }
                         )
                     }
@@ -473,8 +582,13 @@ fun StorefrontScreen(
                                 EcommerceProductTile(
                                     medicine = med,
                                     ratingSummary = summary,
+                                    isWishlisted = med.id in wishlistIds,
                                     matchedFields = result.matchedFields,
-                                    onClick = { selectedMedicine = med },
+                                    onClick = {
+                                        onMedicineViewed(med.id)
+                                        selectedMedicine = med
+                                    },
+                                    onToggleWishlist = { onToggleWishlist(med.id) },
                                     onAddToCart = { onAddToCart(med) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -547,8 +661,13 @@ fun StorefrontScreen(
     selectedMedicine?.let { med ->
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         var detailTab by remember(med.id) { mutableIntStateOf(0) }
-        val thisMedReviews = medReviews.filter { it.targetId == med.id }
-        val thisVendorReviews = vendReviews.filter { it.targetId == med.vendorId }
+        var withPhotosOnly by remember(med.id) { mutableStateOf(false) }
+        val thisMedReviews = medReviews.filter { it.targetId == med.id && (!withPhotosOnly || it.hasPhotos()) }
+        val thisVendorReviews = vendReviews.filter { it.targetId == med.vendorId && (!withPhotosOnly || it.hasPhotos()) }
+        val totalMedReviewsCount = medReviews.count { it.targetId == med.id }
+        val totalVendorReviewsCount = vendReviews.count { it.targetId == med.vendorId }
+        val isWishlisted = med.id in wishlistIds
+        val outOfStock = med.isOutOfStock()
 
         ModalBottomSheet(
             onDismissRequest = { selectedMedicine = null },
@@ -593,14 +712,27 @@ fun StorefrontScreen(
                             )
                         }
                     }
-                    Text(
-                        text = formatInr(med.priceInr),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = formatInr(med.priceInr),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        IconButton(
+                            onClick = { onToggleWishlist(med.id) },
+                            modifier = Modifier.testTag("detail_wishlist_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (isWishlisted) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = if (isWishlisted) "Remove from wishlist" else "Save to wishlist",
+                                tint = if (isWishlisted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StockStatusBadge(stockQty = med.stockQty)
                     StatusPill(
                         MedicineCategory.fromKey(med.category).label,
                         MaterialTheme.colorScheme.primaryContainer,
@@ -672,6 +804,7 @@ fun StorefrontScreen(
                             onAddToCart(med)
                             selectedMedicine = null
                         },
+                        enabled = !outOfStock,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -680,13 +813,14 @@ fun StorefrontScreen(
                     ) {
                         Icon(Icons.Rounded.AddShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Add to Cart")
+                        Text(if (outOfStock) "Out of Stock" else "Add to Cart")
                     }
                     Button(
                         onClick = {
                             onBuyNow(med)
                             selectedMedicine = null
                         },
+                        enabled = !outOfStock,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
@@ -694,22 +828,34 @@ fun StorefrontScreen(
                             .height(50.dp)
                             .testTag("detail_buy_now_button")
                     ) {
-                        Text("Buy Now")
+                        Text(if (outOfStock) "Unavailable" else "Buy Now")
                     }
                 }
 
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
 
-                TabRow(selectedTabIndex = detailTab) {
+                SecondaryTabRow(selectedTabIndex = detailTab) {
                     Tab(
                         selected = detailTab == 0,
                         onClick = { detailTab = 0 },
-                        text = { Text("Medicine (${thisMedReviews.size})") }
+                        text = { Text("Medicine ($totalMedReviewsCount)") }
                     )
                     Tab(
                         selected = detailTab == 1,
                         onClick = { detailTab = 1 },
-                        text = { Text("Vaidhya (${thisVendorReviews.size})") }
+                        text = { Text("Vaidhya ($totalVendorReviewsCount)") }
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilterChip(
+                        selected = withPhotosOnly,
+                        onClick = { withPhotosOnly = !withPhotosOnly },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("With Photos") },
+                        modifier = Modifier.testTag("filter_reviews_with_photos")
                     )
                 }
 
@@ -722,11 +868,11 @@ fun StorefrontScreen(
                     ) {
                         Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Rate this Medicine")
+                        Text("Rate this Medicine (Photos Optional)")
                     }
                     if (thisMedReviews.isEmpty()) {
                         Text(
-                            "No medicine reviews yet. Share the first review!",
+                            if (withPhotosOnly) "No photo reviews for this medicine yet." else "No medicine reviews yet. Share the first review!",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -746,7 +892,7 @@ fun StorefrontScreen(
                     }
                     if (thisVendorReviews.isEmpty()) {
                         Text(
-                            "No Vaidhya reviews yet. Share your experience with this provider!",
+                            if (withPhotosOnly) "No photo reviews for this Vaidhya yet." else "No Vaidhya reviews yet. Share your experience with this provider!",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -825,8 +971,8 @@ fun StorefrontScreen(
             title = if (type == "medicine") "Rate Medicine" else "Rate Vaidhya / Organization",
             targetSubtitle = name,
             onDismiss = { reviewTarget = null },
-            onSubmit = { rating, comment ->
-                onSubmitReview(type, id, name, rating, comment)
+            onSubmit = { rating, comment, photoUrls ->
+                onSubmitReview(type, id, name, rating, comment, photoUrls)
                 reviewTarget = null
             }
         )
@@ -897,11 +1043,14 @@ private fun PromoBannerCard(
 private fun EcommerceProductTile(
     medicine: Medicine,
     ratingSummary: RatingSummary,
+    isWishlisted: Boolean,
     matchedFields: List<String> = emptyList(),
     onClick: () -> Unit,
+    onToggleWishlist: () -> Unit,
     onAddToCart: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val outOfStock = medicine.isOutOfStock()
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -922,7 +1071,29 @@ private fun EcommerceProductTile(
                     contentDescription = medicine.name,
                     modifier = Modifier.fillMaxSize()
                 )
-                // Rating Pill overlaid cleanly bottom-left (Flipkart style!)
+                // Wishlist heart button with full 48.dp touch target
+                IconButton(
+                    onClick = onToggleWishlist,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .testTag("wishlist_btn_${medicine.id}")
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = PureWhite.copy(alpha = 0.88f),
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isWishlisted) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = if (isWishlisted) "Remove ${medicine.name} from wishlist" else "Save ${medicine.name} to wishlist",
+                                tint = if (isWishlisted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+                // Rating Pill overlaid cleanly bottom-left
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = if (ratingSummary.count > 0) SuccessJade else ScrimPill,
@@ -969,6 +1140,8 @@ private fun EcommerceProductTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(Modifier.height(4.dp))
+            StockStatusBadge(stockQty = medicine.stockQty)
             if (matchedFields.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Surface(
@@ -1012,6 +1185,7 @@ private fun EcommerceProductTile(
             Spacer(Modifier.height(8.dp))
             Button(
                 onClick = onAddToCart,
+                enabled = !outOfStock,
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 modifier = Modifier
@@ -1021,11 +1195,11 @@ private fun EcommerceProductTile(
             ) {
                 Icon(
                     Icons.Rounded.AddShoppingCart,
-                    contentDescription = "Add ${medicine.name} to cart",
+                    contentDescription = if (outOfStock) "Out of stock" else "Add ${medicine.name} to cart",
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(6.dp))
-                Text("Add", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                Text(if (outOfStock) "Out of Stock" else "Add", style = MaterialTheme.typography.labelLarge, maxLines = 1)
             }
         }
     }

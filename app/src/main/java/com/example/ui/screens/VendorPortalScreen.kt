@@ -33,7 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -68,6 +68,7 @@ import com.example.ui.components.LoadingPanel
 import com.example.ui.components.OrderTrackingTimeline
 import com.example.ui.components.ReviewCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.StockStatusBadge
 import com.example.ui.components.UiState
 import com.example.ui.components.formatInr
 
@@ -88,7 +89,15 @@ fun VendorPortalScreen(
         priceInr: Double, stockQty: Long, unitLabel: String, imageKey: String
     ) -> Unit,
     onDeleteMedicine: (String) -> Unit,
-    onAdvanceOrderStatus: (orderId: String, newStatus: OrderStatus, note: String) -> Unit,
+    onAdvanceOrderStatus: (
+        orderId: String,
+        newStatus: OrderStatus,
+        note: String,
+        courierName: String?,
+        trackingId: String?,
+        dispatchNote: String?
+    ) -> Unit,
+    onRetry: () -> Unit = {},
     externalTab: Int? = null
 ) {
     var internalTab by remember { mutableIntStateOf(0) }
@@ -97,10 +106,26 @@ fun VendorPortalScreen(
     var editingMedicine by remember { mutableStateOf<Medicine?>(null) }
     var showAddMedicineDialog by remember { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<Medicine?>(null) }
+    var selectedVendorId by remember { mutableStateOf<String?>(null) }
+    var showLowStockOnly by remember { mutableStateOf(false) }
+    var trackingDialogTarget by remember { mutableStateOf<Pair<OrderRecord, OrderStatus>?>(null) }
 
     val vendors = (myVendorsState as? UiState.Success)?.data.orEmpty()
-    val primaryVendor = vendors.firstOrNull { it.approvalStatus == ApprovalStatus.APPROVED.key } ?: vendors.firstOrNull()
-    val medicines = (myMedicinesState as? UiState.Success)?.data.orEmpty()
+    val primaryVendor = vendors.firstOrNull { it.id == selectedVendorId }
+        ?: vendors.firstOrNull { it.approvalStatus == ApprovalStatus.APPROVED.key }
+        ?: vendors.firstOrNull()
+    val allMedicines = (myMedicinesState as? UiState.Success)?.data.orEmpty()
+    val scopedMedicines = if (vendors.size > 1 && primaryVendor != null) {
+        allMedicines.filter { it.vendorId == primaryVendor.id }
+    } else {
+        allMedicines
+    }
+    val medicines = if (showLowStockOnly) {
+        scopedMedicines.filter { it.isOutOfStock() || it.isLowStock() }
+    } else {
+        scopedMedicines
+    }
+    val lowStockCount = scopedMedicines.count { it.isOutOfStock() || it.isLowStock() }
     val orders = (vendorOrdersState as? UiState.Success)?.data.orEmpty()
     val myVendorIds = remember(vendors) { vendors.map { it.id }.toSet() }
     val myReviews = (vendorReviewsState as? UiState.Success)?.data.orEmpty()
@@ -108,12 +133,12 @@ fun VendorPortalScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (externalTab == null) {
-            ScrollableTabRow(
+            PrimaryScrollableTabRow(
                 selectedTabIndex = selectedTab,
                 edgePadding = 16.dp,
                 containerColor = MaterialTheme.colorScheme.background
             ) {
-                listOf("Clinic / Store", "Medicines (${medicines.size})", "Orders (${orders.size})", "Reviews (${myReviews.size})")
+                listOf("Clinic / Store", "Medicines (${scopedMedicines.size})", "Orders (${orders.size})", "Reviews (${myReviews.size})")
                     .forEachIndexed { idx, label ->
                         Tab(
                             selected = selectedTab == idx,
@@ -124,6 +149,23 @@ fun VendorPortalScreen(
             }
         }
 
+        // Multi-clinic switcher when vendor owns more than one clinic/store
+        if (vendors.size > 1) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(vendors, key = { it.id }) { clinic ->
+                    FilterChip(
+                        selected = clinic.id == primaryVendor?.id,
+                        onClick = { selectedVendorId = clinic.id },
+                        label = { Text(clinic.name, maxLines = 1) },
+                        modifier = Modifier.testTag("vendor_switcher_${clinic.id}")
+                    )
+                }
+            }
+        }
+
         when (selectedTab) {
             0 -> {
                 when (myVendorsState) {
@@ -131,7 +173,9 @@ fun VendorPortalScreen(
                     is UiState.Error -> EmptyStatePanel(
                         icon = Icons.Rounded.Storefront,
                         title = "Error loading vendor profile",
-                        subtitle = myVendorsState.message
+                        subtitle = myVendorsState.message,
+                        actionLabel = "Retry",
+                        onAction = onRetry
                     )
                     is UiState.Success -> {
                         LazyColumn(
@@ -193,6 +237,20 @@ fun VendorPortalScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
+                                            if (vendor.moderationNote.isNotBlank()) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = MaterialTheme.colorScheme.errorContainer,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Text(
+                                                        text = "Admin Note: ${vendor.moderationNote}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.padding(10.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -235,6 +293,22 @@ fun VendorPortalScreen(
                                     Spacer(Modifier.width(4.dp))
                                     Text("Add")
                                 }
+                            }
+                        }
+                        if (scopedMedicines.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = !showLowStockOnly,
+                                    onClick = { showLowStockOnly = false },
+                                    label = { Text("All (${scopedMedicines.size})") }
+                                )
+                                FilterChip(
+                                    selected = showLowStockOnly,
+                                    onClick = { showLowStockOnly = true },
+                                    label = { Text("Low / Out of Stock ($lowStockCount)") },
+                                    modifier = Modifier.testTag("vendor_low_stock_filter")
+                                )
                             }
                         }
                     }
@@ -289,7 +363,18 @@ fun VendorPortalScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Spacer(Modifier.height(4.dp))
-                                        ApprovalBadge(med.approvalStatus)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            ApprovalBadge(med.approvalStatus)
+                                            StockStatusBadge(med.stockQty)
+                                        }
+                                        if (med.moderationNote.isNotBlank()) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                text = "Admin Note: ${med.moderationNote}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
                                     }
                                     IconButton(onClick = {
                                         editingMedicine = med
@@ -369,11 +454,18 @@ fun VendorPortalScreen(
                                     if (nextStage != null && status != OrderStatus.CANCELLED) {
                                         Button(
                                             onClick = {
-                                                onAdvanceOrderStatus(
-                                                    ord.id,
-                                                    nextStage,
-                                                    "Marked ${nextStage.label} by ${ord.vendorName}."
-                                                )
+                                                if (nextStage == OrderStatus.SHIPPED) {
+                                                    trackingDialogTarget = ord to nextStage
+                                                } else {
+                                                    onAdvanceOrderStatus(
+                                                        ord.id,
+                                                        nextStage,
+                                                        "Marked ${nextStage.label} by ${ord.vendorName}.",
+                                                        null,
+                                                        null,
+                                                        null
+                                                    )
+                                                }
                                             },
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
@@ -451,6 +543,78 @@ fun VendorPortalScreen(
             onDismiss = { deleteCandidate = null }
         )
     }
+
+    trackingDialogTarget?.let { (ord, nextStage) ->
+        ShipmentTrackingDialog(
+            order = ord,
+            nextStage = nextStage,
+            onDismiss = { trackingDialogTarget = null },
+            onConfirm = { courier, trackingId, note ->
+                onAdvanceOrderStatus(
+                    ord.id,
+                    nextStage,
+                    "Dispatched via ${courier.ifBlank { "courier" }}${if (trackingId.isNotBlank()) " (#$trackingId)" else ""}.",
+                    courier.ifBlank { null },
+                    trackingId.ifBlank { null },
+                    note.ifBlank { null }
+                )
+                trackingDialogTarget = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun ShipmentTrackingDialog(
+    order: OrderRecord,
+    nextStage: OrderStatus,
+    onDismiss: () -> Unit,
+    onConfirm: (courier: String, trackingId: String, note: String) -> Unit
+) {
+    var courier by remember { mutableStateOf(order.courierName) }
+    var trackingId by remember { mutableStateOf(order.trackingId) }
+    var note by remember { mutableStateOf(order.dispatchNote) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Dispatch Details — ${nextStage.label}", style = MaterialTheme.typography.headlineSmall) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "${order.medicineName} (x${order.quantity}) • ${order.customerName}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = courier,
+                    onValueChange = { courier = it },
+                    label = { Text("Courier Partner (e.g. Delhivery, BlueDart)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = trackingId,
+                    onValueChange = { trackingId = it },
+                    label = { Text("Tracking / AWB Number") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Dispatch Note (optional)") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(courier.trim(), trackingId.trim(), note.trim()) }) {
+                Text("Mark ${nextStage.label}")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 @Composable

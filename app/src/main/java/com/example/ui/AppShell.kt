@@ -67,7 +67,9 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.UserRole
 import com.example.ui.auth.signOutUser
+import com.example.ui.components.OfflineBanner
 import com.example.ui.components.UiState
+import com.example.ui.components.rememberIsOnline
 import com.example.ui.screens.CartCheckoutScreen
 import com.example.ui.screens.CompleteProfileScreen
 import com.example.ui.screens.OrdersScreen
@@ -122,8 +124,12 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val selectedDosha by viewModel.selectedDosha.collectAsStateWithLifecycle()
+    val wishlistIds by viewModel.wishlistIds.collectAsStateWithLifecycle()
+    val recentlyViewedIds by viewModel.recentlyViewedIds.collectAsStateWithLifecycle()
+    val isSampleCatalog by viewModel.isSampleCatalog.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val feedback by viewModel.feedback.collectAsStateWithLifecycle()
+    val isOnline = rememberIsOnline()
 
     val cartBadgeCount = (cartState as? UiState.Success)?.data?.sumOf { it.quantity.toInt() } ?: 0
     val vendorOrderBadgeCount = (vendorOrders as? UiState.Success)?.data?.count {
@@ -187,7 +193,7 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 CenterAlignedTopAppBar(
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background
                     ),
                     title = {
@@ -298,6 +304,7 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                             .widthIn(max = 760.dp)
                             .fillMaxSize()
                     ) {
+                        OfflineBanner(isOnline = isOnline)
                         when (currentDest) {
                             AppNavDest.SHOP -> StorefrontScreen(
                                 medicinesState = approvedMedicines,
@@ -308,9 +315,15 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                                 searchQuery = searchQuery,
                                 selectedCategory = selectedCategory,
                                 selectedDosha = selectedDosha,
+                                wishlistIds = wishlistIds,
+                                recentlyViewedIds = recentlyViewedIds,
+                                isSampleCatalog = isSampleCatalog,
                                 onSearchChange = viewModel::setSearchQuery,
                                 onCategoryChange = viewModel::setCategoryFilter,
                                 onDoshaChange = viewModel::setDoshaFilter,
+                                onToggleWishlist = viewModel::toggleWishlist,
+                                onMedicineViewed = viewModel::recordRecentlyViewed,
+                                onRetry = viewModel::retryAll,
                                 onAddToCart = { viewModel.addToCart(it) },
                                 onBuyNow = { med ->
                                     viewModel.addToCart(med)
@@ -331,6 +344,7 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                                         currentDest = AppNavDest.CUSTOMER_ORDERS
                                     }
                                 },
+                                onRetry = viewModel::retryAll,
                                 onBrowseStore = { currentDest = AppNavDest.SHOP }
                             )
 
@@ -338,6 +352,7 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                                 ordersState = customerOrders,
                                 onCancelOrder = viewModel::cancelOrder,
                                 onSubmitReview = viewModel::submitReview,
+                                onRetry = viewModel::retryAll,
                                 onBrowseStore = { currentDest = AppNavDest.SHOP }
                             )
 
@@ -359,9 +374,10 @@ fun AyurbotAppShell(viewModel: AyurbotViewModel) {
                                     onRegisterVendor = viewModel::registerVendor,
                                     onSaveMedicine = viewModel::saveMedicine,
                                     onDeleteMedicine = viewModel::deleteMedicine,
-                                    onAdvanceOrderStatus = { id, status, note ->
-                                        viewModel.advanceOrderStatus(id, status, note)
+                                    onAdvanceOrderStatus = { id, status, note, courier, tracking, dispatch ->
+                                        viewModel.advanceOrderStatus(id, status, note, courier, tracking, dispatch)
                                     },
+                                    onRetry = viewModel::retryAll,
                                     externalTab = vendorTab
                                 )
                             }

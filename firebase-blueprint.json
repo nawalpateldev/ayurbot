@@ -50,6 +50,7 @@
         "bio": { "type": "string" },
         "imageKey": { "type": "string" },
         "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "moderationNote": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
       },
@@ -80,6 +81,7 @@
         "imageKey": { "type": "string" },
         "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
         "vendorApprovalStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "moderationNote": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
       },
@@ -128,6 +130,9 @@
         "paymentReference": { "type": "string" },
         "orderStatus": { "type": "string", "enum": ["placed", "confirmed", "packed", "shipped", "out_for_delivery", "delivered", "cancelled"] },
         "trackingNote": { "type": "string" },
+        "courierName": { "type": "string" },
+        "trackingId": { "type": "string" },
+        "dispatchNote": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
       },
@@ -145,6 +150,7 @@
         "authorName": { "type": "string" },
         "rating": { "type": "integer" },
         "comment": { "type": "string" },
+        "photoUrls": { "type": "array", "items": { "type": "string" }, "description": "Up to 3 compressed EXIF-stripped data URLs or image URLs." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
       },
@@ -168,6 +174,16 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
       },
       "required": ["medicineId", "medicineName", "vendorId", "vendorOwnerUid", "vendorName", "unitPriceInr", "unitLabel", "imageKey", "quantity", "createdAt", "updatedAt"]
+    },
+    "WishlistItem": {
+      "title": "WishlistItem",
+      "description": "Per-user saved medicine wishlist marker.",
+      "type": "object",
+      "properties": {
+        "medicineId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["medicineId", "createdAt"]
     }
   },
   "firestore": {
@@ -182,6 +198,10 @@
     "/users/{userId}/cart/{cartItemId}": {
       "schema": { "$ref": "#/entities/CartItem" },
       "description": "Authenticated customer's shopping cart items."
+    },
+    "/users/{userId}/wishlist/{medicineId}": {
+      "schema": { "$ref": "#/entities/WishlistItem" },
+      "description": "Authenticated customer's saved wishlist items."
     },
     "/vendors/{vendorId}": {
       "schema": { "$ref": "#/entities/Vendor" },

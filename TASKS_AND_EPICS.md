@@ -1,0 +1,65 @@
+# Ayurbot — Epics & Tasks Tracker
+
+> **Last Updated**: 2026-12-24  
+> **Companion Specs**: `PROJECT_GOALS.md` · `BACKEND_ARCHITECTURE.md` · `PRODUCTION_ROADMAP.md` · `AUTH_AND_OTP_SPEC.md`
+
+---
+
+## Epic 1 — Foundation, Theme & Documentation
+- [x] Replace muted green/parchment theme with **Obsidian & Champagne Luxe** light & dark Material 3 palette.
+- [x] Update launcher icon background and remove hardcoded green overlays across Auth, Storefront & App Shells.
+- [x] Write `PROJECT_GOALS.md`.
+- [x] Write `BACKEND_ARCHITECTURE.md` (standalone `ayurbot-backend` repo: Laravel API + React `/vendor/*` & `/admin/*` portals + ledger/settlements/refunds).
+- [x] Write `PRODUCTION_ROADMAP.md` (phased rollout + full NFR SLA/SLO matrix + QA matrix).
+- [x] Write `AUTH_AND_OTP_SPEC.md` (Email OTP lifecycle + Argon2id + Google linking + error codes).
+
+## Epic 2 — Connectivity, Offline Banner & Error Recovery *(Done)*
+- [x] Build `NetworkMonitor` (`ConnectivityManager` + `NetworkCallback`) and animated `OfflineBanner`.
+- [x] Mount `OfflineBanner` inside both `AppShell` and `GuestAppShell`.
+- [x] Add `retryTick` stream-restart trigger inside `AyurbotViewModel` and `GuestStorefrontViewModel`.
+- [x] Add explicit **Retry** button on `EmptyStatePanel` / error screens across Storefront, Cart, Orders, and Vendor Portal.
+
+## Epic 3 — Live Stock Validation & Atomic Checkout *(Done)*
+- [x] Add stock helpers (`LOW_STOCK_THRESHOLD`, `isOutOfStock`, `isLowStock`, `maxOrderableQty`), phone format validator, and `OrderStatus.canBeReviewed()` to `AyurbotModels`.
+- [x] Display *In Stock / Only N left / Out of Stock* badges on Storefront cards & detail sheet; disable *Add / Buy Now* at `0`.
+- [x] Clamp cart quantities strictly to `medicine.stockQty` in guest cart, authenticated cart, and guest-cart merge (with clear adjustment notice).
+- [x] Convert `placeOrdersFromCart` to atomic Firestore `runTransaction` verifying live stock & decrementing `stockQty`.
+- [x] Validate recipient phone format (10–15 digits) and delivery address in `CartCheckoutScreen`; keep cart intact on error with inline retry.
+
+## Epic 4 — Wishlist & Recently Viewed *(Done)*
+- [x] Add `WishlistItem` model and `/users/{uid}/wishlist/{medicineId}` Firestore stream + toggle methods + guest wishlist/merge.
+- [x] Add `recentlyViewedIds` bounded strip (last 12) on guest & signed-in storefronts.
+- [x] Add `48dp` heart toggle button on Storefront product cards and detail sheet + *Saved* quick filter chip.
+
+## Epic 5 — Dual Photo-Attached Reviews (Medicines & Sellers) *(Done)*
+- [x] Build `ReviewPhotoHelper` using zero-permission **Android Photo Picker** (`PickMultipleVisualMedia(3)`), EXIF-free JPEG compression, `ReviewPhotoStrip`, and zoomable `ReviewPhotoGalleryDialog`.
+- [x] Wire optional photo attachment (0–3 images) into `WriteReviewDialog` and `submitReview`.
+- [x] Restrict *Rate Medicine* & *Rate Seller* strictly to `DELIVERED` orders (never `CANCELLED` or pending) and add expandable invoice breakdown + courier/tracking display on `OrdersScreen`.
+- [x] Add *"With Photos"* filter chip and photo thumbnails on both medicine detail sheet and seller review tab.
+
+## Epic 6 — Vendor Portal Upgrades *(Done)*
+- [x] Display `moderationNote` banner on rejected/suspended clinics and medicines.
+- [x] Highlight low-stock (`1..5`) and out-of-stock (`0`) medicines + *Low Stock* filter chip on Vendor `Meds` tab.
+- [x] Add courier name, tracking ID, and dispatch note dialog when advancing order status.
+- [x] Add clinic/vendor switcher when a vendor owns multiple clinics.
+
+## Epic 7 — Material 3 Deprecation Cleanup & Quality Hygiene *(Done)*
+- [x] Replace `TabRow` → `SecondaryTabRow` (`StorefrontScreen`).
+- [x] Replace `ScrollableTabRow` → `PrimaryScrollableTabRow` (`VendorPortalScreen`).
+- [x] Replace `TopAppBarDefaults.centerAlignedTopAppBarColors` → `TopAppBarDefaults.topAppBarColors` (`AppShell`, `GuestAppShell`).
+- [x] Replace `Icons.Rounded.Login` → `Icons.AutoMirrored.Rounded.Login` (`GuestAppShell`).
+- [x] Replace `Locale("en", "IN")` → `Locale.forLanguageTag("en-IN")` (`CommonComponents`).
+- [x] Clean unused imports in `AuthScreen` and unused parameter in `AuthForms`.
+
+## Epic 8 — Sample Catalog, Security Rules, Unit Tests & Verification *(Done)*
+- [x] Add `AyurbotSampleData` preview fallback (4 users, 4 approved vendors, 10 medicines incl. low/out-of-stock, medicine & seller reviews, 3 sandbox gateways) with in-memory `sample_` interaction support and *PREVIEW CATALOG* badge.
+- [x] Update `firestore.rules` and `firebase-blueprint.json` for `wishlist`, review `photoUrls`, vendor `moderationNote`, order `courierName`/`trackingId`/`dispatchNote`, and atomic stock decrement.
+- [x] Extend `firestore.test.js` and run on local Firestore emulator.
+- [x] Add JVM unit tests (`StockValidationTest`, `CustomerProfileValidationTest`, `PaymentGatewayRegistryTest`) alongside `MedicineSearchEngineTest`.
+- [x] Run prohibited-pattern scan + `compile_applet` + deploy updated Firestore rules.
+
+## Epic 9 — Separate Repo `ayurbot-backend` *(Next Repository Phase)*
+- [ ] Initialize standalone `ayurbot-backend` repo (Laravel 11+ API, MySQL/PostgreSQL, Redis/Horizon, React `/vendor/*` & `/admin/*`).
+- [ ] Implement Email OTP, Argon2id password auth & Google ID token linking (`AUTH_AND_OTP_SPEC.md`).
+- [ ] Implement React Vendor Web Portal (`/vendor/*`) and Admin Web Dashboard (`/admin/*`).
+- [ ] Implement double-entry `vendor_ledger_entries`, positive/negative balance reports, refund debits, payout holds, UTR tracking & CSV/PDF exports.

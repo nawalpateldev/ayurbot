@@ -28,8 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -409,7 +407,6 @@ fun AuthScreen(
                     } else {
                         SignUpTabContent(
                             isLoading = isLoading,
-                            onSignUpWithDetails = { draft -> launchGoogleAuth(draft) },
                             onGoogleSignUp = { launchGoogleAuth(null) },
                             onSwitchToSignIn = { activeTab = 0; errorMessage = null }
                         )

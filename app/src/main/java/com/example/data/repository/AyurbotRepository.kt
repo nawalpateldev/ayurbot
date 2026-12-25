@@ -15,6 +15,9 @@ import com.example.data.model.Review
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.data.model.Vendor
+import com.example.data.model.MAX_CART_QTY_PER_ITEM
+import com.example.data.model.MAX_REVIEW_PHOTOS
+import com.example.data.model.WishlistItem
 import com.example.data.payment.PaymentGatewayRegistry
 import com.example.data.payment.PaymentRequest
 import com.google.firebase.Firebase
@@ -274,7 +277,46 @@ class AyurbotRepository(
     }
 
     // =========================================================================
-    // Customer Cart & Multi-Vendor Orders
+    // Customer Wishlist (Persisted per user)
+    // =========================================================================
+
+    fun observeWishlistIds(userId: String): Flow<Set<String>> = flow {
+        val path = "users/$userId/wishlist"
+        emitAll(
+            db.collection("users").document(userId).collection("wishlist")
+                .snapshots()
+                .map { snap -> snap.documents.map { it.id }.toSet() }
+                .logFirestoreErrors(userId, OperationType.LIST, path)
+        )
+    }
+
+    suspend fun toggleWishlist(medicineId: String, shouldSave: Boolean): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = "users/$uid/wishlist/$medicineId"
+        return try {
+            require(medicineId.isNotBlank()) { "Medicine ID missing" }
+            val ref = db.collection("users").document(uid).collection("wishlist").document(medicineId)
+            if (shouldSave) {
+                ref.set(
+                    mapOf(
+                        "medicineId" to medicineId,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    // =========================================================================
+    // Customer Cart & Multi-Vendor Orders (Live Stock Checks + Atomic Txn)
     // =========================================================================
 
     fun observeCart(userId: String): Flow<List<CartItem>> = flow {
@@ -292,11 +334,26 @@ class AyurbotRepository(
         val path = "users/$uid/cart/${medicine.id}"
         return try {
             require(medicine.id.isNotBlank()) { "Medicine ID missing" }
+            val medSnap = db.collection("medicines").document(medicine.id).get().await()
+            require(medSnap.exists()) { "${medicine.name} is no longer available." }
+            val liveApproval = medSnap.getString("approvalStatus") ?: ApprovalStatus.PENDING.key
+            val liveVendorApproval = medSnap.getString("vendorApprovalStatus") ?: ApprovalStatus.PENDING.key
+            require(liveApproval == ApprovalStatus.APPROVED.key && liveVendorApproval == ApprovalStatus.APPROVED.key) {
+                "${medicine.name} is currently unavailable for purchase."
+            }
+            val liveStock = (medSnap.getLong("stockQty") ?: 0L).coerceAtLeast(0L)
+            require(liveStock > 0L) { "${medicine.name} is out of stock." }
+            val maxAllowed = liveStock.coerceAtMost(MAX_CART_QTY_PER_ITEM.toLong()).toInt()
+            val livePrice = medSnap.getDouble("priceInr") ?: medicine.priceInr
+
             val ref = db.collection("users").document(uid).collection("cart").document(medicine.id)
             val snap = ref.get().await()
             if (snap.exists()) {
                 val current = (snap.getLong("quantity") ?: 1L).toInt()
-                val next = (current + deltaQty).coerceIn(1, 50)
+                require(current < maxAllowed) {
+                    "Only $maxAllowed unit(s) of ${medicine.name} available in stock."
+                }
+                val next = (current + deltaQty).coerceIn(1, maxAllowed)
                 ref.update(
                     mapOf(
                         "quantity" to next.toLong(),
@@ -306,14 +363,14 @@ class AyurbotRepository(
             } else {
                 val payload = mapOf(
                     "medicineId" to medicine.id,
-                    "medicineName" to medicine.name.take(100),
-                    "vendorId" to medicine.vendorId,
-                    "vendorOwnerUid" to medicine.vendorOwnerUid,
-                    "vendorName" to medicine.vendorName.take(100),
-                    "unitPriceInr" to medicine.priceInr,
-                    "unitLabel" to medicine.unitLabel.take(30),
-                    "imageKey" to medicine.imageKey.take(40),
-                    "quantity" to deltaQty.coerceIn(1, 50).toLong(),
+                    "medicineName" to (medSnap.getString("name") ?: medicine.name).take(100),
+                    "vendorId" to (medSnap.getString("vendorId") ?: medicine.vendorId),
+                    "vendorOwnerUid" to (medSnap.getString("vendorOwnerUid") ?: medicine.vendorOwnerUid),
+                    "vendorName" to (medSnap.getString("vendorName") ?: medicine.vendorName).take(100),
+                    "unitPriceInr" to livePrice,
+                    "unitLabel" to (medSnap.getString("unitLabel") ?: medicine.unitLabel).take(30),
+                    "imageKey" to (medSnap.getString("imageKey") ?: medicine.imageKey).take(40),
+                    "quantity" to deltaQty.coerceIn(1, maxAllowed).toLong(),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -328,6 +385,73 @@ class AyurbotRepository(
         }
     }
 
+    suspend fun importGuestCartValidated(items: List<CartItem>): Result<String> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        var synced = 0
+        var adjusted = 0
+        var dropped = 0
+        return try {
+            for (item in items) {
+                val medSnap = db.collection("medicines").document(item.medicineId).get().await()
+                val approved = medSnap.exists() &&
+                    medSnap.getString("approvalStatus") == ApprovalStatus.APPROVED.key &&
+                    medSnap.getString("vendorApprovalStatus") == ApprovalStatus.APPROVED.key
+                val liveStock = (medSnap.getLong("stockQty") ?: 0L).coerceAtLeast(0L)
+                if (!approved || liveStock <= 0L) {
+                    dropped++
+                    continue
+                }
+                val maxAllowed = liveStock.coerceAtMost(MAX_CART_QTY_PER_ITEM.toLong()).toInt()
+                val desiredQty = item.quantity.toInt().coerceAtLeast(1)
+                val finalQty = desiredQty.coerceAtMost(maxAllowed)
+                if (finalQty < desiredQty) adjusted++
+
+                val cartRef = db.collection("users").document(uid).collection("cart").document(item.medicineId)
+                val existingSnap = cartRef.get().await()
+                if (existingSnap.exists()) {
+                    val cur = (existingSnap.getLong("quantity") ?: 0L).toInt()
+                    val mergedQty = (cur + finalQty).coerceIn(1, maxAllowed)
+                    if (mergedQty < cur + finalQty) adjusted++
+                    cartRef.update(
+                        mapOf(
+                            "quantity" to mergedQty.toLong(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    cartRef.set(
+                        mapOf(
+                            "medicineId" to item.medicineId,
+                            "medicineName" to (medSnap.getString("name") ?: item.medicineName).take(100),
+                            "vendorId" to (medSnap.getString("vendorId") ?: item.vendorId),
+                            "vendorOwnerUid" to (medSnap.getString("vendorOwnerUid") ?: item.vendorOwnerUid),
+                            "vendorName" to (medSnap.getString("vendorName") ?: item.vendorName).take(100),
+                            "unitPriceInr" to (medSnap.getDouble("priceInr") ?: item.unitPriceInr),
+                            "unitLabel" to (medSnap.getString("unitLabel") ?: item.unitLabel).take(30),
+                            "imageKey" to (medSnap.getString("imageKey") ?: item.imageKey).take(40),
+                            "quantity" to finalQty.toLong(),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+                synced++
+            }
+            val msg = buildString {
+                append("Synced $synced item(s) from guest cart")
+                if (adjusted > 0) append(" • $adjusted adjusted to live stock")
+                if (dropped > 0) append(" • $dropped removed (unavailable/out of stock)")
+                append(".")
+            }
+            Result.success(msg)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "users/$uid/cart")
+            Result.failure(e)
+        }
+    }
+
     suspend fun updateCartQuantity(medicineId: String, newQty: Int): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val path = "users/$uid/cart/$medicineId"
@@ -336,9 +460,14 @@ class AyurbotRepository(
             if (newQty <= 0) {
                 ref.delete().await()
             } else {
+                val medSnap = db.collection("medicines").document(medicineId).get().await()
+                val liveStock = (medSnap.getLong("stockQty") ?: 0L).coerceAtLeast(0L)
+                require(liveStock > 0L) { "This medicine is now out of stock. Remove it to continue." }
+                val maxAllowed = liveStock.coerceAtMost(MAX_CART_QTY_PER_ITEM.toLong()).toInt()
+                require(newQty <= maxAllowed) { "Only $maxAllowed unit(s) available in stock." }
                 ref.update(
                     mapOf(
-                        "quantity" to newQty.coerceIn(1, 50).toLong(),
+                        "quantity" to newQty.coerceIn(1, maxAllowed).toLong(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -363,45 +492,90 @@ class AyurbotRepository(
         return try {
             require(cartItems.isNotEmpty()) { "Cart is empty" }
             require(shippingAddress.trim().length >= 5) { "Please enter a full delivery address (min 5 chars)" }
-            val batch = db.batch()
+            val phoneDigits = contactPhone.filter { it.isDigit() }
+            require(phoneDigits.length in 10..15) { "Enter a valid 10–15 digit contact phone number" }
             val safeCustomerName = customerName.trim().take(80).ifBlank { "Ayurbot Customer" }
 
-            for (item in cartItems) {
-                val subtotal = ((item.unitPriceInr * item.quantity) * 100.0).roundToInt() / 100.0
-                val quote = paymentRegistry.calculateQuote(subtotal, gateway)
-                val execResult = paymentRegistry.process(
-                    PaymentRequest(gateway = gateway, subtotalInr = subtotal, customerName = safeCustomerName)
-                )
-                val orderRef = db.collection("orders").document()
-                val orderData = mapOf(
-                    "customerUserId" to uid,
-                    "customerName" to safeCustomerName,
-                    "shippingAddress" to shippingAddress.trim().take(250),
-                    "contactPhone" to contactPhone.trim().take(20).ifBlank { null },
-                    "vendorId" to item.vendorId,
-                    "vendorOwnerUid" to item.vendorOwnerUid,
-                    "vendorName" to item.vendorName.take(100),
-                    "medicineId" to item.medicineId,
-                    "medicineName" to item.medicineName.take(100),
-                    "quantity" to item.quantity.coerceIn(1L, 50L),
-                    "unitPriceInr" to item.unitPriceInr,
-                    "gatewayFeeInr" to quote.feeInr,
-                    "totalInr" to quote.totalInr,
-                    "paymentGatewayCode" to gateway.code,
-                    "paymentGatewayName" to gateway.displayName.take(80),
-                    "paymentStatus" to execResult.paymentStatus,
-                    "paymentReference" to execResult.referenceId,
-                    "orderStatus" to OrderStatus.PLACED.key,
-                    "trackingNote" to execResult.note.take(240),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }
-                batch.set(orderRef, orderData)
+            // Atomic transaction: verify live approval & stock, decrement stockQty, create orders, clear cart
+            db.runTransaction { txn ->
+                val medSnapshots = cartItems.associate { item ->
+                    val ref = db.collection("medicines").document(item.medicineId)
+                    item.medicineId to (ref to txn.get(ref))
+                }
 
-                val cartRef = db.collection("users").document(uid).collection("cart").document(item.medicineId)
-                batch.delete(cartRef)
-            }
-            batch.commit().await()
+                // Validate all lines BEFORE writing anything so partial failure never occurs
+                for (item in cartItems) {
+                    val (_, snap) = medSnapshots.getValue(item.medicineId)
+                    if (!snap.exists()) {
+                        throw IllegalStateException("${item.medicineName} is no longer available.")
+                    }
+                    val approved = snap.getString("approvalStatus") == ApprovalStatus.APPROVED.key &&
+                        snap.getString("vendorApprovalStatus") == ApprovalStatus.APPROVED.key
+                    if (!approved) {
+                        throw IllegalStateException("${item.medicineName} is not currently available for sale.")
+                    }
+                    val liveStock = (snap.getLong("stockQty") ?: 0L).coerceAtLeast(0L)
+                    if (liveStock < item.quantity) {
+                        throw IllegalStateException(
+                            if (liveStock == 0L) "${item.medicineName} just went out of stock."
+                            else "Only $liveStock left of ${item.medicineName}. Please lower the quantity."
+                        )
+                    }
+                }
+
+                // Commit decrements, orders, and cart deletions atomically
+                for (item in cartItems) {
+                    val (medRef, medSnap) = medSnapshots.getValue(item.medicineId)
+                    val liveStock = (medSnap.getLong("stockQty") ?: 0L).coerceAtLeast(0L)
+                    val liveUnitPrice = medSnap.getDouble("priceInr") ?: item.unitPriceInr
+                    val orderQty = item.quantity.coerceIn(1L, MAX_CART_QTY_PER_ITEM.toLong())
+                    val newStock = (liveStock - orderQty).coerceAtLeast(0L)
+
+                    txn.update(
+                        medRef,
+                        mapOf(
+                            "stockQty" to newStock,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+
+                    val subtotal = ((liveUnitPrice * orderQty) * 100.0).roundToInt() / 100.0
+                    val quote = paymentRegistry.calculateQuote(subtotal, gateway)
+                    val execResult = paymentRegistry.process(
+                        PaymentRequest(gateway = gateway, subtotalInr = subtotal, customerName = safeCustomerName)
+                    )
+                    val orderRef = db.collection("orders").document()
+                    val orderData = mapOf(
+                        "customerUserId" to uid,
+                        "customerName" to safeCustomerName,
+                        "shippingAddress" to shippingAddress.trim().take(250),
+                        "contactPhone" to contactPhone.trim().take(20),
+                        "vendorId" to (medSnap.getString("vendorId") ?: item.vendorId),
+                        "vendorOwnerUid" to (medSnap.getString("vendorOwnerUid") ?: item.vendorOwnerUid),
+                        "vendorName" to (medSnap.getString("vendorName") ?: item.vendorName).take(100),
+                        "medicineId" to item.medicineId,
+                        "medicineName" to (medSnap.getString("name") ?: item.medicineName).take(100),
+                        "quantity" to orderQty,
+                        "unitPriceInr" to liveUnitPrice,
+                        "gatewayFeeInr" to quote.feeInr,
+                        "totalInr" to quote.totalInr,
+                        "paymentGatewayCode" to gateway.code,
+                        "paymentGatewayName" to gateway.displayName.take(80),
+                        "paymentStatus" to execResult.paymentStatus,
+                        "paymentReference" to execResult.referenceId,
+                        "orderStatus" to OrderStatus.PLACED.key,
+                        "trackingNote" to execResult.note.take(240),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    txn.set(orderRef, orderData)
+
+                    val cartRef = db.collection("users").document(uid).collection("cart").document(item.medicineId)
+                    txn.delete(cartRef)
+                }
+                cartItems.size
+            }.await()
+
             Result.success(cartItems.size)
         } catch (e: CancellationException) {
             throw e
@@ -454,7 +628,8 @@ class AyurbotRepository(
         targetName: String,
         rating: Int,
         comment: String,
-        authorName: String
+        authorName: String,
+        photoUrls: List<String> = emptyList()
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val docRef = db.collection("reviews").document()
@@ -462,7 +637,11 @@ class AyurbotRepository(
             require(targetType == "medicine" || targetType == "vendor") { "Invalid review target" }
             require(rating in 1..5) { "Rating must be between 1 and 5" }
             require(comment.trim().length >= 3) { "Please write at least 3 characters" }
-            val payload = mapOf(
+            val cleanPhotos = photoUrls
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it.length <= 210_000 }
+                .take(MAX_REVIEW_PHOTOS)
+            val payload = mutableMapOf<String, Any>(
                 "targetType" to targetType,
                 "targetId" to targetId,
                 "targetName" to targetName.trim().take(100),
@@ -473,6 +652,9 @@ class AyurbotRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (cleanPhotos.isNotEmpty()) {
+                payload["photoUrls"] = cleanPhotos
+            }
             docRef.set(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -666,7 +848,10 @@ class AyurbotRepository(
         orderId: String,
         newStatus: OrderStatus,
         trackingNote: String,
-        paymentStatus: String? = null
+        paymentStatus: String? = null,
+        courierName: String? = null,
+        trackingId: String? = null,
+        dispatchNote: String? = null
     ): Result<Unit> {
         val path = "orders/$orderId"
         return try {
@@ -677,6 +862,9 @@ class AyurbotRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (!paymentStatus.isNullOrBlank()) updates["paymentStatus"] = paymentStatus
+            if (!courierName.isNullOrBlank()) updates["courierName"] = courierName.trim().take(80)
+            if (!trackingId.isNullOrBlank()) updates["trackingId"] = trackingId.trim().take(80)
+            if (!dispatchNote.isNullOrBlank()) updates["dispatchNote"] = dispatchNote.trim().take(240)
             db.collection("orders").document(orderId).update(updates).await()
             Result.success(Unit)
         } catch (e: CancellationException) {

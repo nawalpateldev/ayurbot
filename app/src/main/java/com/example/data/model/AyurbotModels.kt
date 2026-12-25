@@ -9,6 +9,14 @@ import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
 const val BOOTSTRAPPED_ADMIN_EMAIL = "pyarinawalpatel@gmail.com"
+const val LOW_STOCK_THRESHOLD = 5L
+const val MAX_CART_QTY_PER_ITEM = 50
+const val MAX_REVIEW_PHOTOS = 3
+
+fun isValidPhoneNumber(raw: String): Boolean {
+    val digits = raw.filter { it.isDigit() }
+    return digits.length in 10..15
+}
 
 enum class UserRole(val key: String, val label: String) {
     CUSTOMER("customer", "Customer"),
@@ -80,6 +88,8 @@ enum class OrderStatus(val key: String, val label: String, val stepIndex: Int) {
     DELIVERED("delivered", "Delivered", 5),
     CANCELLED("cancelled", "Cancelled", -1);
 
+    fun canBeReviewed(): Boolean = this == DELIVERED
+
     companion object {
         val pipeline: List<OrderStatus> = listOf(
             PLACED, CONFIRMED, PACKED, SHIPPED, OUT_FOR_DELIVERY, DELIVERED
@@ -137,7 +147,7 @@ data class UserProfile(
     fun hasCompleteCustomerDetails(): Boolean =
         firstName.trim().isNotEmpty() &&
             lastName.trim().isNotEmpty() &&
-            phone.trim().length >= 10 &&
+            isValidPhoneNumber(phone) &&
             address.trim().length >= 5 &&
             city.trim().isNotEmpty() &&
             state.trim().isNotEmpty() &&
@@ -179,6 +189,7 @@ data class Vendor(
     val bio: String = "",
     val imageKey: String = "clinic",
     val approvalStatus: String = ApprovalStatus.PENDING.key,
+    val moderationNote: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -207,9 +218,14 @@ data class Medicine(
     val imageKey: String = "churna",
     val approvalStatus: String = ApprovalStatus.PENDING.key,
     val vendorApprovalStatus: String = ApprovalStatus.PENDING.key,
+    val moderationNote: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun isOutOfStock(): Boolean = stockQty <= 0L
+    fun isLowStock(): Boolean = stockQty in 1L..LOW_STOCK_THRESHOLD
+    fun maxOrderableQty(): Int = stockQty.coerceIn(0L, MAX_CART_QTY_PER_ITEM.toLong()).toInt()
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -251,9 +267,14 @@ data class OrderRecord(
     val paymentReference: String = "",
     val orderStatus: String = OrderStatus.PLACED.key,
     val trackingNote: String = "",
+    val courierName: String = "",
+    val trackingId: String = "",
+    val dispatchNote: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun subtotalInr(): Double = unitPriceInr * quantity
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -266,9 +287,12 @@ data class Review(
     val authorName: String = "",
     val rating: Long = 5L,
     val comment: String = "",
+    val photoUrls: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun hasPhotos(): Boolean = photoUrls.isNotEmpty()
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -285,6 +309,14 @@ data class CartItem(
     val quantity: Long = 1L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class WishlistItem(
+    @DocumentId val id: String = "",
+    val medicineId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 data class RatingSummary(

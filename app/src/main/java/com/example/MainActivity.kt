@@ -50,6 +50,7 @@ private fun AyurbotRoot() {
     var selectedPortalRole by remember { mutableStateOf(UserRole.CUSTOMER) }
     var showAuthScreen by remember { mutableStateOf(false) }
     var pendingGuestCart by remember { mutableStateOf<List<CartItem>>(emptyList()) }
+    var pendingGuestWishlist by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingSignupDraft by remember { mutableStateOf<PendingSignupDraft?>(null) }
 
     DisposableEffect(Unit) {
@@ -87,6 +88,7 @@ private fun AyurbotRoot() {
                 onAuthSuccess = { draft ->
                     pendingSignupDraft = draft
                     pendingGuestCart = guestViewModel.consumeGuestCart()
+                    pendingGuestWishlist = guestViewModel.consumeGuestWishlist()
                     currentUser = Firebase.auth.currentUser
                     showAuthScreen = false
                 }
@@ -128,6 +130,12 @@ private fun AyurbotRoot() {
                 if (pendingGuestCart.isNotEmpty()) {
                     ayurbotViewModel.importGuestCart(pendingGuestCart)
                     pendingGuestCart = emptyList()
+                }
+            }
+            LaunchedEffect(pendingGuestWishlist) {
+                if (pendingGuestWishlist.isNotEmpty()) {
+                    ayurbotViewModel.importGuestWishlist(pendingGuestWishlist)
+                    pendingGuestWishlist = emptySet()
                 }
             }
             AyurbotAppShell(viewModel = ayurbotViewModel)

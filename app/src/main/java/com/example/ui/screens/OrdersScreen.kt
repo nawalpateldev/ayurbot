@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,8 +17,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.RateReview
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,7 +58,8 @@ import com.example.ui.theme.WarningOchre
 fun OrdersScreen(
     ordersState: UiState<List<OrderRecord>>,
     onCancelOrder: (orderId: String, reason: String) -> Unit,
-    onSubmitReview: (targetType: String, targetId: String, targetName: String, rating: Int, comment: String) -> Unit,
+    onSubmitReview: (targetType: String, targetId: String, targetName: String, rating: Int, comment: String, photoUrls: List<String>) -> Unit,
+    onRetry: () -> Unit = {},
     onBrowseStore: () -> Unit
 ) {
     var reviewTarget by remember { mutableStateOf<Triple<String, String, String>?>(null) }
@@ -64,7 +70,9 @@ fun OrdersScreen(
         is UiState.Error -> EmptyStatePanel(
             icon = Icons.Rounded.LocalShipping,
             title = "Couldn't load orders",
-            subtitle = ordersState.message
+            subtitle = ordersState.message,
+            actionLabel = "Retry",
+            onAction = onRetry
         )
         is UiState.Success -> {
             val orders = ordersState.data
@@ -109,11 +117,11 @@ fun OrdersScreen(
 
     reviewTarget?.let { (type, id, name) ->
         WriteReviewDialog(
-            title = if (type == "medicine") "Rate Medicine" else "Rate Vaidhya / Org",
+            title = if (type == "medicine") "Rate Medicine" else "Rate Seller / Vaidhya",
             targetSubtitle = name,
             onDismiss = { reviewTarget = null },
-            onSubmit = { rating, comment ->
-                onSubmitReview(type, id, name, rating, comment)
+            onSubmit = { rating, comment, photoUrls ->
+                onSubmitReview(type, id, name, rating, comment, photoUrls)
                 reviewTarget = null
             }
         )
@@ -141,6 +149,8 @@ private fun CustomerOrderCard(
     onRateVendor: () -> Unit
 ) {
     val status = OrderStatus.fromKey(order.orderStatus)
+    var showInvoice by remember { mutableStateOf(false) }
+
     val (pillBg, pillFg) = when (status) {
         OrderStatus.DELIVERED -> MaterialTheme.colorScheme.primaryContainer to SuccessJade
         OrderStatus.CANCELLED -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.error
@@ -151,7 +161,7 @@ private fun CustomerOrderCard(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("order_card_${order.id}")
@@ -183,7 +193,41 @@ private fun CustomerOrderCard(
 
             OrderTrackingTimeline(currentStatusKey = order.orderStatus)
 
-            if (order.trackingNote.isNotBlank()) {
+            if (order.courierName.isNotBlank() || order.trackingId.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (order.courierName.isNotBlank()) {
+                            Text(
+                                text = "Courier: ${order.courierName}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        if (order.trackingId.isNotBlank()) {
+                            Text(
+                                text = "Tracking ID: ${order.trackingId}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        if (order.dispatchNote.isNotBlank()) {
+                            Text(
+                                text = order.dispatchNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else if (order.trackingNote.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -198,7 +242,7 @@ private fun CustomerOrderCard(
                 }
             }
 
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -218,38 +262,114 @@ private fun CustomerOrderCard(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                if (status == OrderStatus.PLACED) {
-                    TextButton(onClick = onCancelClick) {
-                        Text("Cancel", color = MaterialTheme.colorScheme.error)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = { showInvoice = !showInvoice },
+                        modifier = Modifier.testTag("order_invoice_toggle_${order.id}")
+                    ) {
+                        Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Invoice")
+                        Icon(
+                            imageVector = if (showInvoice) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    if (status == OrderStatus.PLACED) {
+                        TextButton(onClick = onCancelClick) {
+                            Text("Cancel", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedButton(
-                    onClick = onRateMedicine,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("order_rate_med_${order.id}")
+            AnimatedVisibility(visible = showInvoice) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Rate Herb", maxLines = 1)
-                }
-                OutlinedButton(
-                    onClick = onRateVendor,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("order_rate_vendor_${order.id}")
-                ) {
-                    Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Rate Vaidhya", maxLines = 1)
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("Price Breakdown", style = MaterialTheme.typography.labelLarge)
+                        InvoiceRow("Unit Price × ${order.quantity}", formatInr(order.subtotalInr()))
+                        InvoiceRow("Gateway Fee", formatInr(order.gatewayFeeInr))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        InvoiceRow("Total Paid", formatInr(order.totalInr), bold = true)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Ship to: ${order.customerName}, ${order.shippingAddress}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (order.contactPhone.isNotBlank()) {
+                            Text(
+                                "Phone: ${order.contactPhone}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
+
+            // Verified-purchase reviews restricted strictly to DELIVERED orders (never cancelled/pending)
+            if (status.canBeReviewed()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = onRateMedicine,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("order_rate_med_${order.id}")
+                    ) {
+                        Icon(Icons.Rounded.RateReview, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Rate Medicine", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onRateVendor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("order_rate_vendor_${order.id}")
+                    ) {
+                        Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Rate Seller", maxLines = 1)
+                    }
+                }
+            } else if (status != OrderStatus.CANCELLED) {
+                Text(
+                    text = "Ratings & photo reviews unlock once your order is delivered.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun InvoiceRow(label: String, value: String, bold: Boolean = false) {
+    Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            color = if (bold) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium
+        )
     }
 }

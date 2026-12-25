@@ -45,7 +45,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.example.data.model.PendingSignupDraft
 
 @Composable
 internal fun SignInTabContent(
@@ -184,7 +183,6 @@ internal fun SignInTabContent(
 @Composable
 internal fun SignUpTabContent(
     isLoading: Boolean,
-    onSignUpWithDetails: (PendingSignupDraft) -> Unit,
     onGoogleSignUp: () -> Unit,
     onSwitchToSignIn: () -> Unit
 ) {

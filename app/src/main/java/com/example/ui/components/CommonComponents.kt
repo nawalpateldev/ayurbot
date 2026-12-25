@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,10 +15,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -36,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -53,12 +62,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.ApprovalStatus
+import com.example.data.model.LOW_STOCK_THRESHOLD
+import com.example.data.model.MAX_REVIEW_PHOTOS
 import com.example.data.model.OrderStatus
 import com.example.data.model.RatingSummary
 import com.example.data.model.Review
 import com.example.data.model.resolveAyurDrawable
 import com.example.ui.theme.SuccessJade
 import com.example.ui.theme.WarningOchre
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -69,7 +81,7 @@ sealed interface UiState<out T> {
 }
 
 fun formatInr(amount: Double): String {
-    val formatter = NumberFormat.getCurrencyInstance(Locale("en", "IN"))
+    val formatter = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("en-IN"))
     formatter.maximumFractionDigits = if (amount % 1.0 == 0.0) 0 else 2
     return formatter.format(amount)
 }
@@ -146,6 +158,16 @@ fun StatusPill(label: String, containerColor: Color, contentColor: Color, modifi
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
     }
+}
+
+@Composable
+fun StockStatusBadge(stockQty: Long, modifier: Modifier = Modifier) {
+    val (label, bg, fg) = when {
+        stockQty <= 0L -> Triple("Out of Stock", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.error)
+        stockQty <= LOW_STOCK_THRESHOLD -> Triple("Only $stockQty left", MaterialTheme.colorScheme.secondaryContainer, WarningOchre)
+        else -> Triple("In Stock", MaterialTheme.colorScheme.primaryContainer, SuccessJade)
+    }
+    StatusPill(label = label, containerColor = bg, contentColor = fg, modifier = modifier)
 }
 
 @Composable
@@ -268,6 +290,8 @@ fun OrderTrackingTimeline(currentStatusKey: String, modifier: Modifier = Modifie
 
 @Composable
 fun ReviewCard(review: Review, modifier: Modifier = Modifier) {
+    var previewPhoto by remember { mutableStateOf<String?>(null) }
+
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -302,7 +326,18 @@ fun ReviewCard(review: Review, modifier: Modifier = Modifier) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (review.photoUrls.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                ReviewPhotoStrip(
+                    photoRefs = review.photoUrls,
+                    onPhotoClick = { previewPhoto = it }
+                )
+            }
         }
+    }
+
+    previewPhoto?.let { photoRef ->
+        ReviewPhotoViewerDialog(photoRef = photoRef, onDismiss = { previewPhoto = null })
     }
 }
 
@@ -311,11 +346,33 @@ fun WriteReviewDialog(
     title: String,
     targetSubtitle: String,
     onDismiss: () -> Unit,
-    onSubmit: (rating: Int, comment: String) -> Unit
+    onSubmit: (rating: Int, comment: String, photoUrls: List<String>) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedRating by remember { mutableIntStateOf(5) }
     var comment by remember { mutableStateOf("") }
+    var photoUrls by remember { mutableStateOf<List<String>>(emptyList()) }
+    var isProcessingPhotos by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(MAX_REVIEW_PHOTOS)
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            isProcessingPhotos = true
+            localError = null
+            val remaining = (MAX_REVIEW_PHOTOS - photoUrls.size).coerceAtLeast(0)
+            val encoded = uris.take(remaining).mapNotNull { encodePickedReviewPhoto(context, it) }
+            if (encoded.isEmpty() && remaining > 0) {
+                localError = "Could not attach photo(s). Choose a smaller JPEG or PNG image."
+            } else {
+                photoUrls = (photoUrls + encoded).take(MAX_REVIEW_PHOTOS)
+            }
+            isProcessingPhotos = false
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -363,6 +420,67 @@ fun WriteReviewDialog(
                         .fillMaxWidth()
                         .testTag("review_comment_input")
                 )
+
+                // Zero-permission Photo Picker attachment row (up to 3 compressed photos)
+                if (photoUrls.size < MAX_REVIEW_PHOTOS) {
+                    OutlinedButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !isProcessingPhotos,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("review_add_photo_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AddPhotoAlternate,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (isProcessingPhotos) "Compressing photo..."
+                            else "Add Photos (${photoUrls.size}/$MAX_REVIEW_PHOTOS optional)"
+                        )
+                    }
+                }
+
+                if (photoUrls.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(photoUrls) { idx, ref ->
+                            Box {
+                                ReviewPhotoThumbnail(
+                                    photoRef = ref,
+                                    contentDescription = "Attached review photo ${idx + 1}",
+                                    size = 64.dp
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(2.dp)
+                                        .size(20.dp)
+                                        .clickable {
+                                            photoUrls = photoUrls.filterIndexed { i, _ -> i != idx }
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remove photo",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (localError != null) {
                     Text(
                         text = localError!!,
@@ -378,9 +496,10 @@ fun WriteReviewDialog(
                     if (comment.trim().length < 3) {
                         localError = "Please enter at least 3 characters."
                     } else {
-                        onSubmit(selectedRating, comment.trim())
+                        onSubmit(selectedRating, comment.trim(), photoUrls)
                     }
                 },
+                enabled = !isProcessingPhotos,
                 modifier = Modifier.testTag("submit_review_button")
             ) {
                 Text("Post Review")

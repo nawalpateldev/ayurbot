@@ -48,6 +48,7 @@ import com.example.data.model.CartItem
 import com.example.data.model.GatewayProviderType
 import com.example.data.model.PaymentGateway
 import com.example.data.model.UserProfile
+import com.example.data.model.isValidPhoneNumber
 import com.example.data.payment.PaymentGatewayRegistry
 import com.example.ui.components.AyurImage
 import com.example.ui.components.EmptyStatePanel
@@ -74,6 +75,7 @@ fun CartCheckoutScreen(
         shippingAddress: String,
         contactPhone: String
     ) -> Unit,
+    onRetry: () -> Unit = {},
     onBrowseStore: () -> Unit
 ) {
     val gateways = (gatewaysState as? UiState.Success)?.data.orEmpty()
@@ -105,7 +107,9 @@ fun CartCheckoutScreen(
         is UiState.Error -> EmptyStatePanel(
             icon = Icons.Rounded.ShoppingBag,
             title = "Couldn't load cart",
-            subtitle = cartState.message
+            subtitle = cartState.message,
+            actionLabel = "Retry",
+            onAction = onRetry
         )
         is UiState.Success -> {
             val items = cartState.data
@@ -212,8 +216,12 @@ fun CartCheckoutScreen(
                             )
                             OutlinedTextField(
                                 value = contactPhone,
-                                onValueChange = { contactPhone = it },
-                                label = { Text("Contact Phone (optional)") },
+                                onValueChange = {
+                                    contactPhone = it
+                                    validationError = null
+                                },
+                                label = { Text("Contact Phone *") },
+                                placeholder = { Text("10-digit mobile number") },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -352,6 +360,7 @@ fun CartCheckoutScreen(
                                     when {
                                         activeGateway == null -> validationError = "Select an active payment gateway."
                                         shippingAddress.trim().length < 5 -> validationError = "Enter a full shipping address (min 5 characters)."
+                                        !isValidPhoneNumber(contactPhone) -> validationError = "Enter a valid mobile number (10–15 digits)."
                                         else -> onPlaceOrder(
                                             items,
                                             activeGateway,
@@ -387,7 +396,7 @@ private fun CartLineCard(item: CartItem, onUpdateQty: (String, Int) -> Unit) {
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

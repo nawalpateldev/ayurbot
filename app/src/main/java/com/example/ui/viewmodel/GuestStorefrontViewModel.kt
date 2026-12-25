@@ -8,15 +8,18 @@ import com.example.data.model.Medicine
 import com.example.data.model.Review
 import com.example.data.model.Vendor
 import com.example.data.repository.AyurbotRepository
+import com.example.data.sample.AyurbotSampleData
 import com.example.ui.components.UiState
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -24,11 +27,12 @@ import kotlinx.coroutines.flow.stateIn
  * Unauthenticated Guest Storefront ViewModel.
  *
  * Strictly observes ONLY publicly readable, admin-approved catalog data
- * (approved vendors, approved medicines, public reviews) plus an in-memory guest cart.
- * Never queries PII, orders, payment gateways, or user profiles before sign-in.
+ * (approved vendors, approved medicines, public reviews) plus in-memory guest cart,
+ * guest wishlist, and recently viewed IDs. Never queries PII, orders, or payment gateways.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class GuestStorefrontViewModel(
-    repository: AyurbotRepository
+    private val repository: AyurbotRepository
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -42,6 +46,17 @@ class GuestStorefrontViewModel(
 
     private val _guestCart = MutableStateFlow<List<CartItem>>(emptyList())
     val guestCart: StateFlow<List<CartItem>> = _guestCart.asStateFlow()
+
+    private val _guestWishlistIds = MutableStateFlow<Set<String>>(emptySet())
+    val guestWishlistIds: StateFlow<Set<String>> = _guestWishlistIds.asStateFlow()
+
+    private val _recentlyViewedIds = MutableStateFlow<List<String>>(emptyList())
+    val recentlyViewedIds: StateFlow<List<String>> = _recentlyViewedIds.asStateFlow()
+
+    private val _feedback = MutableStateFlow<String?>(null)
+    val feedback: StateFlow<String?> = _feedback.asStateFlow()
+
+    private val _retryTick = MutableStateFlow(0)
 
     private fun <T> Flow<T>.toUiStateFlow(tag: String): StateFlow<UiState<T>> =
         map<T, UiState<T>> { UiState.Success(it) }
@@ -60,17 +75,66 @@ class GuestStorefrontViewModel(
                 initialValue = UiState.Loading
             )
 
+    private val rawApprovedVendors: StateFlow<UiState<List<Vendor>>> =
+        _retryTick.flatMapLatest { repository.observeApprovedVendors(userId = null) }
+            .toUiStateFlow("public_vendors")
+
+    private val rawApprovedMedicines: StateFlow<UiState<List<Medicine>>> =
+        _retryTick.flatMapLatest { repository.observeApprovedMedicines(userId = null) }
+            .toUiStateFlow("public_medicines")
+
+    val isSampleCatalog: StateFlow<Boolean> =
+        rawApprovedMedicines
+            .map { state -> state is UiState.Success && state.data.isEmpty() }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = false
+            )
+
     val approvedVendors: StateFlow<UiState<List<Vendor>>> =
-        repository.observeApprovedVendors(userId = null).toUiStateFlow("public_vendors")
+        rawApprovedVendors
+            .map { state ->
+                if (state is UiState.Success && state.data.isEmpty()) {
+                    UiState.Success(AyurbotSampleData.sampleVendors)
+                } else state
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Loading
+            )
 
     val approvedMedicines: StateFlow<UiState<List<Medicine>>> =
-        repository.observeApprovedMedicines(userId = null).toUiStateFlow("public_medicines")
+        rawApprovedMedicines
+            .map { state ->
+                if (state is UiState.Success && state.data.isEmpty()) {
+                    UiState.Success(AyurbotSampleData.sampleMedicines)
+                } else state
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Loading
+            )
 
     val medicineReviews: StateFlow<UiState<List<Review>>> =
-        repository.observeReviewsByType(userId = null, targetType = "medicine").toUiStateFlow("public_med_reviews")
+        _retryTick.flatMapLatest { repository.observeReviewsByType(userId = null, targetType = "medicine") }
+            .map { list -> if (list.isEmpty()) AyurbotSampleData.sampleMedicineReviews else list }
+            .toUiStateFlow("public_med_reviews")
 
     val vendorReviews: StateFlow<UiState<List<Review>>> =
-        repository.observeReviewsByType(userId = null, targetType = "vendor").toUiStateFlow("public_vendor_reviews")
+        _retryTick.flatMapLatest { repository.observeReviewsByType(userId = null, targetType = "vendor") }
+            .map { list -> if (list.isEmpty()) AyurbotSampleData.sampleVendorReviews else list }
+            .toUiStateFlow("public_vendor_reviews")
+
+    fun retryAll() {
+        _retryTick.value += 1
+    }
+
+    fun clearFeedback() {
+        _feedback.value = null
+    }
 
     fun setSearchQuery(q: String) {
         _searchQuery.value = q
@@ -84,12 +148,36 @@ class GuestStorefrontViewModel(
         _selectedDosha.value = doshaKey
     }
 
+    fun toggleWishlist(medicineId: String) {
+        val current = _guestWishlistIds.value
+        val added = medicineId !in current
+        _guestWishlistIds.value = if (added) current + medicineId else current - medicineId
+        _feedback.value = if (added) "Saved to wishlist (syncs on sign-in)." else "Removed from wishlist."
+    }
+
+    fun recordRecentlyViewed(medicineId: String) {
+        if (medicineId.isBlank()) return
+        val updated = listOf(medicineId) + _recentlyViewedIds.value.filterNot { it == medicineId }
+        _recentlyViewedIds.value = updated.take(12)
+    }
+
     fun addToGuestCart(medicine: Medicine) {
+        val maxAllowed = medicine.maxOrderableQty()
+        if (maxAllowed <= 0) {
+            _feedback.value = "${medicine.name} is currently out of stock."
+            return
+        }
         val current = _guestCart.value.toMutableList()
         val existingIdx = current.indexOfFirst { it.medicineId == medicine.id }
         if (existingIdx >= 0) {
             val existing = current[existingIdx]
-            current[existingIdx] = existing.copy(quantity = (existing.quantity + 1L).coerceAtMost(50L))
+            if (existing.quantity >= maxAllowed.toLong()) {
+                _feedback.value = "Only $maxAllowed unit(s) available in stock."
+                return
+            }
+            current[existingIdx] = existing.copy(
+                quantity = (existing.quantity + 1L).coerceAtMost(maxAllowed.toLong())
+            )
         } else {
             current.add(
                 CartItem(
@@ -107,21 +195,39 @@ class GuestStorefrontViewModel(
             )
         }
         _guestCart.value = current
+        _feedback.value = "Added ${medicine.name} to cart."
     }
 
     fun updateGuestCartQty(medicineId: String, newQty: Int) {
         if (newQty <= 0) {
             _guestCart.value = _guestCart.value.filterNot { it.medicineId == medicineId }
-        } else {
-            _guestCart.value = _guestCart.value.map {
-                if (it.medicineId == medicineId) it.copy(quantity = newQty.coerceIn(1, 50).toLong()) else it
-            }
+            return
+        }
+        val liveMed = (approvedMedicines.value as? UiState.Success)?.data
+            ?.firstOrNull { it.id == medicineId }
+        val maxAllowed = liveMed?.maxOrderableQty() ?: 50
+        if (maxAllowed <= 0) {
+            _feedback.value = "This medicine is now out of stock."
+            return
+        }
+        val clamped = newQty.coerceIn(1, maxAllowed)
+        if (newQty > maxAllowed) {
+            _feedback.value = "Only $maxAllowed unit(s) available in stock."
+        }
+        _guestCart.value = _guestCart.value.map {
+            if (it.medicineId == medicineId) it.copy(quantity = clamped.toLong()) else it
         }
     }
 
     fun consumeGuestCart(): List<CartItem> {
         val snapshot = _guestCart.value
         _guestCart.value = emptyList()
+        return snapshot
+    }
+
+    fun consumeGuestWishlist(): Set<String> {
+        val snapshot = _guestWishlistIds.value
+        _guestWishlistIds.value = emptySet()
         return snapshot
     }
 }

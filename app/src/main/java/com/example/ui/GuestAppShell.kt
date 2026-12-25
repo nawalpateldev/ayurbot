@@ -23,13 +23,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.outlined.LocalFlorist
 import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.rounded.LocalFlorist
 import androidx.compose.material.icons.rounded.LocalShipping
-import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material3.Badge
@@ -51,14 +51,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -66,12 +65,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.UserRole
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.OfflineBanner
 import com.example.ui.components.UiState
+import com.example.ui.components.rememberIsOnline
 import com.example.ui.screens.CartCheckoutScreen
 import com.example.ui.screens.StorefrontScreen
 import com.example.ui.theme.ChampagneIvory
 import com.example.ui.viewmodel.GuestStorefrontViewModel
-import kotlinx.coroutines.launch
 
 private enum class GuestNavDest(
     val route: String,
@@ -91,7 +91,6 @@ fun GuestAppShell(
     viewModel: GuestStorefrontViewModel,
     onRequestSignIn: (preferredRole: UserRole) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val approvedVendors by viewModel.approvedVendors.collectAsStateWithLifecycle()
@@ -99,6 +98,11 @@ fun GuestAppShell(
     val medicineReviews by viewModel.medicineReviews.collectAsStateWithLifecycle()
     val vendorReviews by viewModel.vendorReviews.collectAsStateWithLifecycle()
     val guestCart by viewModel.guestCart.collectAsStateWithLifecycle()
+    val wishlistIds by viewModel.guestWishlistIds.collectAsStateWithLifecycle()
+    val recentlyViewedIds by viewModel.recentlyViewedIds.collectAsStateWithLifecycle()
+    val isSampleCatalog by viewModel.isSampleCatalog.collectAsStateWithLifecycle()
+    val feedback by viewModel.feedback.collectAsStateWithLifecycle()
+    val isOnline = rememberIsOnline()
 
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
@@ -106,6 +110,13 @@ fun GuestAppShell(
 
     val cartBadgeCount = guestCart.sumOf { it.quantity.toInt() }
     var currentDest by remember { mutableStateOf(GuestNavDest.SHOP) }
+
+    LaunchedEffect(feedback) {
+        feedback?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.clearFeedback()
+        }
+    }
 
     BackHandler(enabled = currentDest != GuestNavDest.SHOP) {
         currentDest = GuestNavDest.SHOP
@@ -120,7 +131,7 @@ fun GuestAppShell(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 CenterAlignedTopAppBar(
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background
                     ),
                     title = {
@@ -158,7 +169,7 @@ fun GuestAppShell(
                             modifier = Modifier.testTag("top_bar_sign_in_button")
                         ) {
                             Icon(
-                                Icons.Rounded.Login,
+                                Icons.AutoMirrored.Rounded.Login,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -227,6 +238,7 @@ fun GuestAppShell(
                             .widthIn(max = 760.dp)
                             .fillMaxSize()
                     ) {
+                        OfflineBanner(isOnline = isOnline)
                         when (currentDest) {
                             GuestNavDest.SHOP -> StorefrontScreen(
                                 medicinesState = approvedMedicines,
@@ -237,20 +249,21 @@ fun GuestAppShell(
                                 searchQuery = searchQuery,
                                 selectedCategory = selectedCategory,
                                 selectedDosha = selectedDosha,
+                                wishlistIds = wishlistIds,
+                                recentlyViewedIds = recentlyViewedIds,
+                                isSampleCatalog = isSampleCatalog,
                                 onSearchChange = viewModel::setSearchQuery,
                                 onCategoryChange = viewModel::setCategoryFilter,
                                 onDoshaChange = viewModel::setDoshaFilter,
-                                onAddToCart = { med ->
-                                    viewModel.addToGuestCart(med)
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Added ${med.name} to cart. Sign in when ready to order.")
-                                    }
-                                },
+                                onToggleWishlist = viewModel::toggleWishlist,
+                                onMedicineViewed = viewModel::recordRecentlyViewed,
+                                onRetry = viewModel::retryAll,
+                                onAddToCart = { med -> viewModel.addToGuestCart(med) },
                                 onBuyNow = { med ->
                                     viewModel.addToGuestCart(med)
                                     onRequestSignIn(UserRole.CUSTOMER)
                                 },
-                                onSubmitReview = { _, _, _, _, _ ->
+                                onSubmitReview = { _, _, _, _, _, _ ->
                                     onRequestSignIn(UserRole.CUSTOMER)
                                 }
                             )
