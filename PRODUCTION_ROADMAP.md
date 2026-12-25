@@ -30,7 +30,7 @@
 
 ### Phase C — React Web Portals (`ayurbot-backend/web`)
 - Build shared **Obsidian & Champagne Luxe** React component library (tables, KPI cards, status pills, modals, charts, auth shell).
-- Ship **Vendor Web Portal (`/vendor/*`)**: clinic/doc uploads, bulk CSV/Excel import & export, full inventory matrix, printable packing slips, review replies, read-only balance ledger & UTR payout history.
+- Ship **Seller Web Portal (`/seller/*`)**: clinic/doc uploads, bulk CSV/Excel import & export, full inventory matrix, printable packing slips, review replies, read-only balance ledger & UTR payout history.
 - Ship **Admin Web Dashboard (`/admin/*`)**: analytics, vendor & medicine approval queues with mandatory `moderation_note`, order monitor, user directory, dynamic payment gateway config, review & photo moderation, audit log viewer.
 
 ### Phase D — Vendor Settlements, Live Payments & Launch

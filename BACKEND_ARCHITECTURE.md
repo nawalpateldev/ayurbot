@@ -1,7 +1,8 @@
 # Ayurbot — Backend Architecture (`ayurbot-backend`)
 
 > **Repository Strategy**: Standalone repository **`ayurbot-backend`** (completely separate from the Android mobile repository)  
-> **Stack**: **Laravel REST API** (Sanctum + Queue/Horizon + MySQL/PostgreSQL + Redis + S3-compatible CDN) + **React Web Portals** (`/vendor/*` and `/admin/*`)  
+> **Stack**: **Laravel REST API** (Sanctum + Queue/Horizon + MySQL/PostgreSQL + Redis + S3-compatible CDN) + **React Web Portals** (`/seller/*` and `/admin/*`)  
+> **Folder Naming Rule**: Source folders, modules, and routes use **`seller/`** (not `vendor/`) because PHP/Composer reserves `vendor/` for third-party dependencies.  
 > **API Base & Versioning**: `https://api.ayurbot.in/api/v1` (OpenAPI 3.1 documented)  
 > **Design System**: Shared **Obsidian & Champagne Luxe** tokens (`#16181D`, `#F7F7F8`, `#FFFFFF`, `#A97535`, `#0F7B55`) across both web portals and Android.
 
@@ -13,8 +14,8 @@ Keeping `ayurbot-backend` independent from the Android repository isolates serve
 
 ```text
 ┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐ ┌─────────────────────┐
-│ Customer Android App │ │  Vendor Android App  │ │  Vendor Web Portal   │ │ Admin Web Dashboard │
-│ (Android Repo)       │ │  (Android Repo)      │ │  React (/vendor/*)   │ │ React (/admin/*)    │
+│ Customer Android App │ │  Seller Android App  │ │  Seller Web Portal   │ │ Admin Web Dashboard │
+│ (Android Repo)       │ │  (Android Repo)      │ │  React (/seller/*)   │ │ React (/admin/*)    │
 └──────────┬───────────┘ └──────────┬───────────┘ └──────────┬───────────┘ └──────────┬──────────┘
            │                        │                        │                        │
            └───────────┬────────────┘                        └───────────┬────────────┘
@@ -38,8 +39,8 @@ Keeping `ayurbot-backend` independent from the Android repository isolates serve
 ### Recommended `ayurbot-backend` Sub-Domains / Modules
 - `api/` — Laravel 11+ REST API (controllers, FormRequests, Policies, Services, Jobs, Migrations, Seeders, Pest/PHPUnit tests).
 - `web/` — React + TypeScript + Vite SPA hosting **two strictly role-isolated route groups** sharing one design-system package:
-  - `/vendor/*` — **Vendor Web Portal** (accessible to `role:vendor`)
-  - `/admin/*` — **Admin Web Dashboard** (accessible to `role:admin`, `role:finance_admin`, `role:super_admin`)
+  - `web/src/features/seller/` (`/seller/*`) — **Seller Web Portal** (accessible to `role:seller`; avoids colliding with Composer's `api/vendor/` dependencies folder)
+  - `web/src/features/admin/` (`/admin/*`) — **Admin Web Dashboard** (accessible to `role:admin`, `role:finance_admin`, `role:super_admin`)
 - `openapi/` — `openapi.yaml` contract shared with Android Retrofit/Ktor clients.
 - `infra/` — Docker Compose (local MySQL, Redis, Mailpit), GitHub Actions CI/CD, Terraform/deployment manifests.
 
@@ -51,7 +52,7 @@ Keeping `ayurbot-backend` independent from the Android repository isolates serve
 | :--- | :--- | :--- | :--- |
 | `guest` | Customer storefront only | Public catalog/reviews | Approved vendors, approved medicines, public reviews only |
 | `customer` | Customer App | Optional web checkout later | Own profile, cart, wishlist, orders, own reviews |
-| `vendor` | Vendor App (+ Customer App) | `/vendor/*` Vendor Web Portal | Own clinics (`owner_user_id`), own medicines, own orders, own ledger/payouts, replies to reviews on own items |
+| `seller` | Seller App (+ Customer App) | `/seller/*` Seller Web Portal | Own clinics (`owner_user_id`), own medicines, own orders, own ledger/payouts, replies to reviews on own items |
 | `finance_admin` | None | `/admin/settlements/*`, `/admin/reports/*` | Read vendors/orders; execute payouts, refunds, holds, adjustments (optional maker-checker threshold) |
 | `admin` / `super_admin` | None (Web-Only) | `/admin/*` Full Console | Full moderation, user management, payment gateway toggles, review/photo moderation, audit logs |
 
@@ -109,15 +110,15 @@ Every authenticated endpoint enforces **both** Laravel route middleware (`auth:s
 - `POST /reviews` — Create review for `medicine` or `vendor` (verifies delivered order)
 - `POST /reviews/{id}/media` — Pre-signed upload URL or multipart upload (max 3 images, MIME/size check, queues EXIF stripping + thumbnailing)
 
-### D. Vendor Endpoints (`role:vendor`, scoped strictly to own `vendor_id`)
-- `GET /vendor/clinics` / `POST /vendor/clinics` / `PUT /vendor/clinics/{id}` / `POST /vendor/clinics/{id}/documents`
-- `GET /vendor/medicines` (supports `?stock=low|out&status=`) / `POST /vendor/medicines` / `PUT /vendor/medicines/{id}` / `DELETE /vendor/medicines/{id}`
-- `POST /vendor/medicines/import-csv` (async queued job with row-level error report) / `GET /vendor/medicines/export-csv`
-- `GET /vendor/orders` / `PATCH /vendor/orders/{id}/status` (courier, tracking ID, dispatch note) / `GET /vendor/orders/{id}/packing-slip.pdf`
-- `GET /vendor/reviews` / `POST /vendor/reviews/{id}/reply`
-- `GET /vendor/finance/summary` — Read-only `gross_sales`, `fees`, `refunds`, `payouts`, `current_balance` (`+ / - / 0`), `payout_hold`
-- `GET /vendor/finance/ledger` / `GET /vendor/finance/payouts` — Paginated ledger & UTR history
-- `PUT /vendor/finance/payout-account` — Update bank/IFSC/UPI (stored encrypted, triggers re-verification)
+### D. Seller Endpoints (`role:seller`, scoped strictly to own `seller_id`)
+- `GET /seller/clinics` / `POST /seller/clinics` / `PUT /seller/clinics/{id}` / `POST /seller/clinics/{id}/documents`
+- `GET /seller/medicines` (supports `?stock=low|out&status=`) / `POST /seller/medicines` / `PUT /seller/medicines/{id}` / `DELETE /seller/medicines/{id}`
+- `POST /seller/medicines/import-csv` (async queued job with row-level error report) / `GET /seller/medicines/export-csv`
+- `GET /seller/orders` / `PATCH /seller/orders/{id}/status` (courier, tracking ID, dispatch note) / `GET /seller/orders/{id}/packing-slip.pdf`
+- `GET /seller/reviews` / `POST /seller/reviews/{id}/reply`
+- `GET /seller/finance/summary` — Read-only `gross_sales`, `fees`, `refunds`, `payouts`, `current_balance` (`+ / - / 0`), `payout_hold`
+- `GET /seller/finance/ledger` / `GET /seller/finance/payouts` — Paginated ledger & UTR history
+- `PUT /seller/finance/payout-account` — Update bank/IFSC/UPI (stored encrypted, triggers re-verification)
 
 ### E. Admin Web Endpoints (`role:admin|finance_admin|super_admin`, Web-Only)
 - `GET /admin/analytics/overview` — GMV, orders, pending queues, top symptoms, active vendors
@@ -143,7 +144,7 @@ Every authenticated endpoint enforces **both** Laravel route middleware (`auth:s
 
 ## 5. React Web Portals (`ayurbot-backend/web`)
 
-### Vendor Web Portal (`/vendor/*`)
+### Seller Web Portal (`/seller/*` — `web/src/features/seller/`)
 1. **Dashboard**: Pending orders, low-stock count, rating summary, and live balance badge (`Transfer Due +` / `Recovery Due -` / `Settled`).
 2. **Clinic Profile & Documents**: Multi-clinic switcher, license upload, Admin `moderation_note` banner & resubmission action.
 3. **Catalog & Bulk Inventory**: Paginated filterable table, inline stock adjustments, low/out-of-stock highlights, CSV/Excel bulk import with row-error download, export.

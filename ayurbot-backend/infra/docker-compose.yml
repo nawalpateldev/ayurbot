@@ -1,0 +1,32 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: ayurbot_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ayurbot
+      MYSQL_USER: ayurbot
+      MYSQL_PASSWORD: secret_change_me
+      MYSQL_ROOT_PASSWORD: root_change_me
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+  redis:
+    image: redis:7-alpine
+    container_name: ayurbot_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: ayurbot_mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025" # SMTP
+      - "8025:8025" # Web UI for inspecting Email OTP messages
+
+volumes:
+  mysql_data:

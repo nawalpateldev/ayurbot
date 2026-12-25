@@ -65,7 +65,7 @@
 | **Constant-Time Compare** | Always verify using `hash_equals()` to prevent timing side-channels. |
 | **Rate Limiting** | Max **1 request / 60s** per email; max **5 requests / hour** per email; max **15 requests / hour** per IP hash. |
 | **Password Hashing** | **Argon2id** (`PASSWORD_ARGON2ID`) via Laravel's native hashing driver; min 10 characters; reject common breached passwords. |
-| **Session Tokens** | Laravel Sanctum personal access tokens (mobile) with explicit scopes & expiration/rotation; `HttpOnly; Secure; SameSite=Lax` cookies for `/vendor/*` and `/admin/*` web portals. |
+| **Session Tokens** | Laravel Sanctum personal access tokens (mobile) with explicit scopes & expiration/rotation; `HttpOnly; Secure; SameSite=Lax` cookies for `/seller/*` and `/admin/*` web portals. |
 | **Account Enumeration** | On login/forgot-password, return generic messages (*"Invalid credentials"*, *"If an account exists, a code was sent"*). |
 | **Email Provider** | Transactional SMTP / Amazon SES / SendGrid / Resend with SPF, DKIM, and DMARC configured on `ayurbot.in`. |
 

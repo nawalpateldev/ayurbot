@@ -9,7 +9,7 @@
 - [x] Replace muted green/parchment theme with **Obsidian & Champagne Luxe** light & dark Material 3 palette.
 - [x] Update launcher icon background and remove hardcoded green overlays across Auth, Storefront & App Shells.
 - [x] Write `PROJECT_GOALS.md`.
-- [x] Write `BACKEND_ARCHITECTURE.md` (standalone `ayurbot-backend` repo: Laravel API + React `/vendor/*` & `/admin/*` portals + ledger/settlements/refunds).
+- [x] Write `BACKEND_ARCHITECTURE.md` (standalone `ayurbot-backend` repo: Laravel API + React `/seller/*` & `/admin/*` portals + ledger/settlements/refunds).
 - [x] Write `PRODUCTION_ROADMAP.md` (phased rollout + full NFR SLA/SLO matrix + QA matrix).
 - [x] Write `AUTH_AND_OTP_SPEC.md` (Email OTP lifecycle + Argon2id + Google linking + error codes).
 
@@ -58,8 +58,8 @@
 - [x] Add JVM unit tests (`StockValidationTest`, `CustomerProfileValidationTest`, `PaymentGatewayRegistryTest`) alongside `MedicineSearchEngineTest`.
 - [x] Run prohibited-pattern scan + `compile_applet` + deploy updated Firestore rules.
 
-## Epic 9 — Separate Repo `ayurbot-backend` *(Next Repository Phase)*
-- [ ] Initialize standalone `ayurbot-backend` repo (Laravel 11+ API, MySQL/PostgreSQL, Redis/Horizon, React `/vendor/*` & `/admin/*`).
-- [ ] Implement Email OTP, Argon2id password auth & Google ID token linking (`AUTH_AND_OTP_SPEC.md`).
-- [ ] Implement React Vendor Web Portal (`/vendor/*`) and Admin Web Dashboard (`/admin/*`).
-- [ ] Implement double-entry `vendor_ledger_entries`, positive/negative balance reports, refund debits, payout holds, UTR tracking & CSV/PDF exports.
+## Epic 9 — Separate Repo `ayurbot-backend` *(Scaffolded using `seller/` — Composer reserves `vendor/`)*
+- [x] Scaffold `ayurbot-backend/` folder layout (Laravel 11+ API, `seller/` modules, double-entry `seller_ledger_entries`, sample seeder, React `/seller/*` & `/admin/*`, Docker Compose).
+- [ ] Move `ayurbot-backend/` into its own GitHub repository, run `composer install` / `php artisan migrate --seed`, and deploy.
+- [ ] Complete live Email OTP mail driver (`AUTH_AND_OTP_SPEC.md`), Razorpay/Stripe webhooks, and S3 EXIF-stripping media worker.
+- [ ] Connect Android Retrofit/Ktor data source once `api.ayurbot.in` is deployed.
