@@ -483,7 +483,10 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(consultationId) && isValidConsultation(incoming()) &&
         incoming().customerUserId == request.auth.uid &&
         incoming().status == 'requested' &&
-        (!('meetingLink' in incoming()) || incoming().meetingLink == '');
+        (!('meetingLink' in incoming()) || incoming().meetingLink == '') &&
+        exists(/databases/$(database)/documents/vendors/$(incoming().vendorId)) &&
+        get(/databases/$(database)/documents/vendors/$(incoming().vendorId)).data.approvalStatus == 'approved' &&
+        get(/databases/$(database)/documents/vendors/$(incoming().vendorId)).data.ownerUserId == incoming().vendorOwnerUid;
       allow update: if isSignedIn() && isValidId(consultationId) && isValidConsultation(incoming()) &&
         incoming().customerUserId == existing().customerUserId &&
         incoming().vendorOwnerUid == existing().vendorOwnerUid &&
@@ -517,7 +520,10 @@ service cloud.firestore {
       );
       allow create: if isSignedIn() && isValidId(prescriptionId) && isValidPrescription(incoming()) &&
         incoming().vendorOwnerUid == request.auth.uid &&
-        exists(/databases/$(database)/documents/consultations/$(incoming().consultationId));
+        exists(/databases/$(database)/documents/consultations/$(incoming().consultationId)) &&
+        get(/databases/$(database)/documents/consultations/$(incoming().consultationId)).data.vendorOwnerUid == request.auth.uid &&
+        get(/databases/$(database)/documents/consultations/$(incoming().consultationId)).data.vendorId == incoming().vendorId &&
+        get(/databases/$(database)/documents/consultations/$(incoming().consultationId)).data.customerUserId == incoming().customerUserId;
       allow update: if false;
       allow delete: if isAdmin() && isValidId(prescriptionId);
     }

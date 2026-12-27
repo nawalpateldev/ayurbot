@@ -28,6 +28,7 @@
         "country": { "type": "string" },
         "pincode": { "type": "string" },
         "doshaProfile": { "type": "string", "enum": ["vata", "pitta", "kapha", "tridosha", "unspecified"] },
+        "preferredLang": { "type": "string", "enum": ["en", "hi"] },
         "role": { "type": "string", "enum": ["customer", "vendor", "admin"] },
         "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
         "profileCompleted": { "type": "boolean" },
@@ -49,6 +50,8 @@
         "licenseNumber": { "type": "string" },
         "bio": { "type": "string" },
         "imageKey": { "type": "string" },
+        "consultationFeeInr": { "type": "number" },
+        "languagesSpoken": { "type": "array", "items": { "type": "string" } },
         "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
         "moderationNote": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
@@ -82,6 +85,9 @@
         "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
         "vendorApprovalStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
         "moderationNote": { "type": "string" },
+        "dmraStatus": { "type": "string", "enum": ["screened", "flagged"] },
+        "dmraFlaggedTerms": { "type": "array", "items": { "type": "string" } },
+        "disclaimerAccepted": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
       },
@@ -184,6 +190,67 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
       },
       "required": ["medicineId", "createdAt"]
+    },
+    "PrakritiAssessment": {
+      "title": "PrakritiAssessment",
+      "description": "Customer-owned AI Prakriti assessment result in English or Hindi.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "language": { "type": "string", "enum": ["en", "hi"] },
+        "vataScore": { "type": "integer" },
+        "pittaScore": { "type": "integer" },
+        "kaphaScore": { "type": "integer" },
+        "primaryDosha": { "type": "string", "enum": ["vata", "pitta", "kapha", "tridosha"] },
+        "headline": { "type": "string" },
+        "summary": { "type": "string" },
+        "dailyRoutine": { "type": "array", "items": { "type": "string" } },
+        "dietTips": { "type": "array", "items": { "type": "string" } },
+        "recommendedCategories": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "language", "vataScore", "pittaScore", "kaphaScore", "primaryDosha", "headline", "summary", "createdAt"]
+    },
+    "Consultation": {
+      "title": "Consultation",
+      "description": "Customer to verified Vaidya tele-consultation booking with HTTPS meeting-link handoff.",
+      "type": "object",
+      "properties": {
+        "customerUserId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "vendorId": { "type": "string" },
+        "vendorOwnerUid": { "type": "string" },
+        "vendorName": { "type": "string" },
+        "slotDate": { "type": "string" },
+        "slotTime": { "type": "string" },
+        "language": { "type": "string", "enum": ["en", "hi"] },
+        "concerns": { "type": "string" },
+        "feeInr": { "type": "number" },
+        "status": { "type": "string", "enum": ["requested", "confirmed", "completed", "cancelled"] },
+        "meetingLink": { "type": "string", "description": "Optional HTTPS meeting URL supplied by the seller." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["customerUserId", "customerName", "vendorId", "vendorOwnerUid", "vendorName", "slotDate", "slotTime", "language", "concerns", "feeInr", "status", "createdAt", "updatedAt"]
+    },
+    "Prescription": {
+      "title": "Prescription",
+      "description": "Immutable seller-issued e-prescription linked to a verified consultation.",
+      "type": "object",
+      "properties": {
+        "consultationId": { "type": "string" },
+        "customerUserId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "vendorId": { "type": "string" },
+        "vendorOwnerUid": { "type": "string" },
+        "vendorName": { "type": "string" },
+        "notes": { "type": "string" },
+        "lifestyleAdvice": { "type": "string" },
+        "items": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["consultationId", "customerUserId", "customerName", "vendorId", "vendorOwnerUid", "vendorName", "notes", "items", "createdAt"]
     }
   },
   "firestore": {
@@ -222,6 +289,18 @@
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
       "description": "Customer ratings and reviews for medicines and Vaidhyas/organizations."
+    },
+    "/prakriti_assessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/PrakritiAssessment" },
+      "description": "Customer-owned AI Prakriti assessment results."
+    },
+    "/consultations/{consultationId}": {
+      "schema": { "$ref": "#/entities/Consultation" },
+      "description": "Tele-consultation bookings scoped to customer and owning seller."
+    },
+    "/prescriptions/{prescriptionId}": {
+      "schema": { "$ref": "#/entities/Prescription" },
+      "description": "Immutable e-prescriptions linked to a consultation and scoped to customer and owning seller."
     }
   }
 }

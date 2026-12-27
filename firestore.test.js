@@ -765,7 +765,76 @@ test("Ayurbot 2.0 prakriti_assessments, consultations, and prescriptions enforce
     aliceDb.collection("prakriti_assessments").doc("pk_1").update({ headline: "Tampered" })
   );
 
-  // Consultation booking strictly requested by customer
+  // Seed approved vendor v_1 and pending vendor v_pending for consultation validation
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("vendors").doc("v_1").set({
+      ownerUserId: VENDOR_UID,
+      name: "Vaidhya One",
+      vendorType: "vaidhya",
+      specialty: "Digestive Care",
+      region: "Kerala",
+      licenseNumber: "AYUSH-111",
+      imageKey: "clinic",
+      consultationFeeInr: 499,
+      languagesSpoken: ["en", "hi"],
+      approvalStatus: "approved",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("vendors").doc("v_pending").set({
+      ownerUserId: VENDOR_UID,
+      name: "Pending Clinic",
+      vendorType: "vaidhya",
+      specialty: "General Wellness",
+      region: "Pune",
+      licenseNumber: "AYUSH-222",
+      imageKey: "clinic",
+      approvalStatus: "pending",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  // Reject consultation with spoofed vendorOwnerUid or unapproved vendor
+  await assertFails(
+    aliceDb.collection("consultations").doc("c_spoof").set({
+      customerUserId: CUSTOMER_UID,
+      customerName: "Alice Sharma",
+      vendorId: "v_1",
+      vendorOwnerUid: OTHER_UID,
+      vendorName: "Vaidhya One",
+      slotDate: "Tomorrow",
+      slotTime: "11:30 AM",
+      language: "en",
+      concerns: "Trying to spoof seller ownership on booking.",
+      feeInr: 499,
+      status: "requested",
+      meetingLink: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("consultations").doc("c_pending_vendor").set({
+      customerUserId: CUSTOMER_UID,
+      customerName: "Alice Sharma",
+      vendorId: "v_pending",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Pending Clinic",
+      slotDate: "Tomorrow",
+      slotTime: "11:30 AM",
+      language: "en",
+      concerns: "Trying to book unapproved clinic.",
+      feeInr: 499,
+      status: "requested",
+      meetingLink: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Consultation booking strictly requested by customer against approved vendor
   await assertSucceeds(
     aliceDb.collection("consultations").doc("c_1").set({
       customerUserId: CUSTOMER_UID,
@@ -802,6 +871,46 @@ test("Ayurbot 2.0 prakriti_assessments, consultations, and prescriptions enforce
       status: "confirmed",
       meetingLink: "https://meet.google.com/abc-defg-hij",
       updatedAt: nowMinus(400),
+    })
+  );
+
+  // Reject cross-seller or mismatched-customer prescription creation
+  await assertFails(
+    otherDb.collection("prescriptions").doc("rx_spoof_seller").set({
+      consultationId: "c_1",
+      customerUserId: CUSTOMER_UID,
+      customerName: "Alice Sharma",
+      vendorId: "v_1",
+      vendorOwnerUid: OTHER_UID,
+      vendorName: "Vaidhya One",
+      notes: "Unauthorized cross-seller prescription.",
+      items: [
+        {
+          medicineId: "m_1",
+          medicineName: "Triphala Churna",
+          quantity: 1,
+        },
+      ],
+      createdAt: ts,
+    })
+  );
+  await assertFails(
+    vendorDb.collection("prescriptions").doc("rx_wrong_customer").set({
+      consultationId: "c_1",
+      customerUserId: OTHER_UID,
+      customerName: "Bob",
+      vendorId: "v_1",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya One",
+      notes: "Mismatched customer UID.",
+      items: [
+        {
+          medicineId: "m_1",
+          medicineName: "Triphala Churna",
+          quantity: 1,
+        },
+      ],
+      createdAt: ts,
     })
   );
 

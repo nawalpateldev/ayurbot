@@ -1,7 +1,7 @@
 # Ayurbot — Project Goals & Product Specification
 
 > **Brand**: Ayurbot (`ayurbot.in`)  
-> **Application ID (Android)**: `com.aistudio.ayurbot.krmvxa`  
+> **Application IDs (Android)**: `com.aistudio.ayurbot.krmvxa` (Customer) · `in.ayurbot.sellers` (Ayurbot Sellers)  
 > **Visual Identity**: **Obsidian & Champagne Luxe** (Crisp Alabaster `#F7F7F8`, White Hairline Cards `#FFFFFF`/`#E2E4E9`, Obsidian `#16181D`, Champagne Gold `#A97535`, Emerald Micro-Badges `#0F7B55`)  
 > **Last Updated**: 2026-12-27
 

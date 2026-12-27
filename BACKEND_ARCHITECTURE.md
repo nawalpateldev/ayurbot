@@ -85,10 +85,10 @@ Every authenticated endpoint enforces **both** Laravel route middleware (`auth:s
 
 ### Ayurbot 2.0 Live Firestore Collections (Current Mobile MVP)
 Existing wire names (`vendors`, `vendorId`, `vendorOwnerUid`, `vendorName`, `vendorType`, `vendorApprovalStatus`, `role: "vendor"`, `targetType: "vendor"`) stay unchanged for zero-downtime compatibility, while Kotlin code/UI use `Seller`/`Sellers`. New collections added for consult-to-commerce and AI personalization:
-- `prakriti_assessments` — Customer-owned AI Prakriti quiz results (`dosha`, `confidence`, `scores`, `dietTips`, `dinacharyaTips`, `language`, `createdAt`).
-- `consultations` — Customer ↔ Vaidya tele-consultation bookings (`customerUid`, `vendorId`, `vendorOwnerUid`, `feeInr`, `preferredSlotLabel`, `meetingUrl` strictly `https://`, `status`, `notes`).
-- `prescriptions` — Immutable seller-issued e-prescriptions linked to consultations (`customerUid`, `vendorId`, `vendorOwnerUid`, `items[]` referencing approved medicines, `dosageNotes`, `disclaimerAccepted`).
-- **New fields on existing collections**: `users.preferredLang` (`en`/`hi`), `vendors.consultationFeeInr`, `vendors.languagesSpoken`, `medicines.dmraStatus` (`CLEAR`/`WARN`/`BLOCK`), `medicines.dmraFlaggedTerms`, `medicines.disclaimerAccepted`.
+- `prakriti_assessments` — Customer-owned AI Prakriti quiz results (`userId`, `language`, `vataScore`, `pittaScore`, `kaphaScore`, `primaryDosha`, `headline`, `summary`, `dailyRoutine[]`, `dietTips[]`, `recommendedCategories[]`, `createdAt`).
+- `consultations` — Customer ↔ Vaidya tele-consultation bookings (`customerUserId`, `customerName`, `customerPhone`, `vendorId`, `vendorOwnerUid`, `vendorName`, `slotDate`, `slotTime`, `language`, `concerns`, `feeInr`, `meetingLink` strictly `https://`, `status`, `createdAt`, `updatedAt`).
+- `prescriptions` — Immutable seller-issued e-prescriptions linked to consultations (`consultationId`, `customerUserId`, `customerName`, `vendorId`, `vendorOwnerUid`, `vendorName`, `notes`, `lifestyleAdvice`, `items[]` referencing approved medicines, `createdAt`).
+- **New fields on existing collections**: `users.preferredLang` (`en`/`hi`), `vendors.consultationFeeInr`, `vendors.languagesSpoken`, `medicines.dmraStatus` (`screened`/`flagged`), `medicines.dmraFlaggedTerms`, `medicines.disclaimerAccepted`.
 - **Cloud AI Runtime (Provider-Agnostic)**: Core Prakriti quiz, DMRA safety prompts, and wellness chat live behind pure-Kotlin `AiWellnessService` / `AiTextProvider` interfaces with zero Firebase dependency. The current Android build injects `FirebaseAiTextProvider` (Firebase AI Logic + App Check, zero client-side `GEMINI_API_KEY`), and any other backend (OpenAI, Anthropic, or `ayurbot-backend` REST proxy) can be swapped in without modifying domain logic or ViewModels.
 
 ---

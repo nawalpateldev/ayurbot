@@ -23,7 +23,7 @@
 - [x] **Ayurbot 2.0 — Vaidya Tele-Consultations & One-Tap E-Prescriptions** (HTTPS meeting-link confirmation, in-app Rx builder, validated *"Add All Rx Items to Cart"*).
 - [x] **Ayurbot 2.0 — DMRA 1954 Claim Compliance Engine** (live EN/Hinglish/HI screening, hard blocks on prohibited claims, mandatory Seller disclaimer checkbox, *"DMRA Screened"* / *"Wellness Support • Traditional Use"* badges).
 - [x] **Ayurbot 2.0 — Bilingual EN / HI Toggle** persisted in `users.preferredLang` across `:app` and `:sellers`.
-- [x] Firestore rules update + rules deployment + emulator rules test suite + JVM unit tests (`DmraComplianceEngineTest`, `ConsultationAndLanguageTest`).
+- [x] Firestore rules hardening + `firebase-blueprint.json` sync + rules deployment + emulator rules test suite + JVM unit tests (`DmraComplianceEngineTest`, `ConsultationAndLanguageTest`, `AyurbotAiServiceTest`).
 - [ ] Register `in.ayurbot.sellers` (with debug, upload, and Play App Signing SHA-1/SHA-256) in Firebase Console and drop `google-services.json` into `sellers/`.
 
 ### Phase B — `ayurbot-backend` Foundation & Email OTP *(Separate Repo)*

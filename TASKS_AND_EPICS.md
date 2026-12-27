@@ -1,6 +1,6 @@
 # Ayurbot — Epics & Tasks Tracker
 
-> **Last Updated**: 2026-12-24  
+> **Last Updated**: 2026-12-27  
 > **Companion Specs**: `PROJECT_GOALS.md` · `BACKEND_ARCHITECTURE.md` · `PRODUCTION_ROADMAP.md` · `AUTH_AND_OTP_SPEC.md`
 
 ---
@@ -78,7 +78,7 @@
 - [x] Build provider-agnostic **AI Prakriti Quiz & Streaming Wellness Assistant** (`AiProvider.kt`, pure-Kotlin `AyurbotAiService.kt` + `PrakritiJsonParser`, swappable `FirebaseAiTextProvider.kt`, `AiWellnessViewModel.kt`, `AiWellnessScreen.kt`) with neutral `AiJsonSchema`, `gemini-4-hydrogen` + `gemini-3.5-flash-lite` fallback, real error/retry states, and persistent non-diagnostic disclaimers.
 - [x] Build **Tele-Consultations & E-Prescriptions** (`ConsultScreen.kt`, `SellerConsultsTab.kt`, atomic *"Add All Rx Items to Cart"* validation, HTTPS-only meeting links).
 - [x] Expand Customer `:app` bottom nav to 5 tabs (**Shop · AI Quiz · Consult · Cart · Account**) and `:sellers` to 5 tabs (**Clinics · Medicines · Consults · Orders · Account**).
-- [x] Update & deploy `firestore.rules` (strict owner/seller scoping for `prakriti_assessments`, `consultations`, `prescriptions`) + extend `firestore.test.js`.
+- [x] Update & deploy `firestore.rules` (strict owner/seller scoping, approved-vendor verification on booking, and consultation-to-prescription party checks for `prakriti_assessments`, `consultations`, `prescriptions`) + sync `firebase-blueprint.json` + extend `firestore.test.js`.
 - [x] Add JVM unit tests (`DmraComplianceEngineTest`, `ConsultationAndLanguageTest`, `AyurbotAiServiceTest`).
 - [x] Sync all 5 root documentation files (`PROJECT_GOALS.md`, `PRODUCTION_ROADMAP.md`, `BACKEND_ARCHITECTURE.md`, `AUTH_AND_OTP_SPEC.md`, `TASKS_AND_EPICS.md`).
 - [ ] Register `in.ayurbot.sellers` in Firebase Console and drop `sellers/google-services.json` before production release.
