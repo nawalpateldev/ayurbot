@@ -1,46 +1,52 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import './theme.css';
+import { AuthProvider, useAuth } from './lib/auth';
 import { SellerPortalPage } from './features/seller/SellerPortalPage';
-import { AdminBalancesPage } from './features/admin/AdminBalancesPage';
+import { AdminPortalPage } from './features/admin/AdminPortalPage';
 
-function App() {
+function PortalShell() {
+  const { user, logout } = useAuth();
+
   return (
-    <BrowserRouter>
-      <header
-        style={{
-          background: 'var(--ay-obsidian)',
-          color: '#FBF3E7',
-          padding: '14px 24px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <strong style={{ letterSpacing: '0.04em' }}>AYURBOT.IN PORTALS</strong>
-        <nav style={{ display: 'flex', gap: 16 }}>
-          <Link to="/seller" style={{ color: '#FBF3E7', textDecoration: 'none' }}>
-            Seller Portal (/seller)
-          </Link>
-          <Link to="/admin" style={{ color: '#E2B474', textDecoration: 'none' }}>
-            Admin Dashboard (/admin)
-          </Link>
+    <div className="ay-shell">
+      <header className="ay-topbar">
+        <NavLink to={user && user.role !== 'seller' ? '/admin' : '/seller'} className="ay-brand">
+          <span className="ay-brand-dot" aria-hidden="true">A</span>
+          <span>AYURBOT.IN PORTALS</span>
+        </NavLink>
+        <nav className="ay-nav" aria-label="Portal switcher">
+          <NavLink to="/seller" className={({ isActive }) => `ay-nav-link ${isActive ? 'active' : ''}`}>
+            Seller Portal
+          </NavLink>
+          <NavLink to="/admin" className={({ isActive }) => `ay-nav-link ${isActive ? 'active' : ''}`}>
+            Admin Dashboard
+          </NavLink>
+          {user && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void logout()}>
+              Sign Out
+            </button>
+          )}
         </nav>
       </header>
-      <main style={{ maxWidth: 1120, margin: '24px auto', padding: '0 20px' }}>
+      <main className="ay-main">
         <Routes>
           <Route path="/seller/*" element={<SellerPortalPage />} />
-          <Route path="/admin/*" element={<AdminBalancesPage />} />
+          <Route path="/admin/*" element={<AdminPortalPage />} />
           <Route path="*" element={<Navigate to="/seller" replace />} />
         </Routes>
       </main>
-    </BrowserRouter>
+    </div>
   );
 }
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <BrowserRouter>
+      <AuthProvider>
+        <PortalShell />
+      </AuthProvider>
+    </BrowserRouter>
   </React.StrictMode>
 );

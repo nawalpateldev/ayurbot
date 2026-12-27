@@ -4,10 +4,13 @@ The current backend is a Laravel 12 API in `api/`. This directory is still
 nested in the Ayurbot project; moving it into a standalone repository remains
 future work.
 
-The pilot supports public medicine and reviewed-Vaidya catalogs, credential
-review, appointment requests, seller medicine management, and seller/admin
-finance endpoints. It does not yet implement customer login/OTP, checkout,
-payment processing, reviews/media, or React seller/admin portals.
+The pilot supports Sanctum portal authentication (`/api/v1/auth/login`, `/logout`,
+`/me`), public medicine and reviewed-Vaidya catalogs, credential review (dual
+control), appointment requests, DMRA 1954-screened seller clinic & medicine
+management, seller/admin finance & ledger endpoints, admin moderation queues,
+audit logs, and the live React Seller (`/seller/*`) & Admin (`/admin/*`) web
+portals in `web/`. Customer Email OTP, checkout, payment gateway webhooks, and
+reviews/media remain future work.
 
 ## Local XAMPP Quick Start
 
