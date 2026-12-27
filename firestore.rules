@@ -54,7 +54,7 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['userId', 'displayName', 'doshaProfile', 'role', 'accountStatus', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['userId', 'displayName', 'firstName', 'lastName', 'email', 'phone', 'address', 'city', 'state', 'country', 'pincode', 'doshaProfile', 'role', 'accountStatus', 'profileCompleted', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'displayName', 'firstName', 'lastName', 'email', 'phone', 'address', 'city', 'state', 'country', 'pincode', 'doshaProfile', 'preferredLang', 'role', 'accountStatus', 'profileCompleted', 'createdAt', 'updatedAt']) &&
         data.userId is string && isValidId(data.userId) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         (!('firstName' in data) || (data.firstName is string && data.firstName.size() <= 40)) &&
@@ -66,6 +66,7 @@ service cloud.firestore {
         (!('state' in data) || (data.state is string && data.state.size() <= 60)) &&
         (!('country' in data) || (data.country is string && data.country.size() <= 60)) &&
         (!('pincode' in data) || (data.pincode is string && data.pincode.size() <= 15)) &&
+        (!('preferredLang' in data) || (data.preferredLang in ['en', 'hi'])) &&
         data.doshaProfile in ['vata', 'pitta', 'kapha', 'tridosha', 'unspecified'] &&
         data.role in ['customer', 'vendor', 'admin'] &&
         data.accountStatus in ['active', 'suspended'] &&
@@ -76,7 +77,7 @@ service cloud.firestore {
 
     function isValidVendor(data) {
       return data.keys().hasAll(['ownerUserId', 'name', 'vendorType', 'specialty', 'region', 'licenseNumber', 'imageKey', 'approvalStatus', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['ownerUserId', 'name', 'vendorType', 'specialty', 'region', 'licenseNumber', 'bio', 'imageKey', 'approvalStatus', 'moderationNote', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerUserId', 'name', 'vendorType', 'specialty', 'region', 'licenseNumber', 'bio', 'imageKey', 'consultationFeeInr', 'languagesSpoken', 'approvalStatus', 'moderationNote', 'createdAt', 'updatedAt']) &&
         data.ownerUserId is string && isValidId(data.ownerUserId) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
         data.vendorType in ['vaidhya', 'organization', 'manufacturer'] &&
@@ -84,6 +85,8 @@ service cloud.firestore {
         data.region is string && data.region.size() >= 2 && data.region.size() <= 80 &&
         data.licenseNumber is string && data.licenseNumber.size() >= 2 && data.licenseNumber.size() <= 60 &&
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
+        (!('consultationFeeInr' in data) || (data.consultationFeeInr is number && data.consultationFeeInr >= 0 && data.consultationFeeInr <= 25000)) &&
+        (!('languagesSpoken' in data) || (data.languagesSpoken is list && data.languagesSpoken.size() <= 4)) &&
         data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 40 &&
         data.approvalStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
         (!('moderationNote' in data) || (data.moderationNote is string && data.moderationNote.size() <= 400)) &&
@@ -93,7 +96,7 @@ service cloud.firestore {
 
     function isValidMedicine(data) {
       return data.keys().hasAll(['vendorId', 'vendorOwnerUid', 'vendorName', 'vendorType', 'name', 'category', 'doshaSuitability', 'description', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'vendorApprovalStatus', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['vendorId', 'vendorOwnerUid', 'vendorName', 'vendorType', 'name', 'brandName', 'category', 'doshaSuitability', 'description', 'symptoms', 'diseases', 'usageInstructions', 'ingredients', 'dosage', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'vendorApprovalStatus', 'moderationNote', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['vendorId', 'vendorOwnerUid', 'vendorName', 'vendorType', 'name', 'brandName', 'category', 'doshaSuitability', 'description', 'symptoms', 'diseases', 'usageInstructions', 'ingredients', 'dosage', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'vendorApprovalStatus', 'moderationNote', 'dmraStatus', 'dmraFlaggedTerms', 'disclaimerAccepted', 'createdAt', 'updatedAt']) &&
         data.vendorId is string && isValidId(data.vendorId) &&
         data.vendorOwnerUid is string && isValidId(data.vendorOwnerUid) &&
         data.vendorName is string && data.vendorName.size() >= 2 && data.vendorName.size() <= 100 &&
@@ -115,6 +118,9 @@ service cloud.firestore {
         data.approvalStatus in ['pending', 'approved', 'rejected'] &&
         data.vendorApprovalStatus in ['pending', 'approved', 'rejected', 'suspended'] &&
         (!('moderationNote' in data) || (data.moderationNote is string && data.moderationNote.size() <= 400)) &&
+        (!('dmraStatus' in data) || (data.dmraStatus in ['screened', 'flagged'])) &&
+        (!('dmraFlaggedTerms' in data) || (data.dmraFlaggedTerms is list && data.dmraFlaggedTerms.size() <= 10)) &&
+        (!('disclaimerAccepted' in data) || data.disclaimerAccepted is bool) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -236,7 +242,7 @@ service cloud.firestore {
           isOwner(userId) &&
           incoming().role in ['customer', 'vendor'] &&
           incoming().accountStatus == existing().accountStatus &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'firstName', 'lastName', 'email', 'phone', 'address', 'city', 'state', 'country', 'pincode', 'doshaProfile', 'role', 'profileCompleted', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'firstName', 'lastName', 'email', 'phone', 'address', 'city', 'state', 'country', 'pincode', 'doshaProfile', 'preferredLang', 'role', 'profileCompleted', 'updatedAt'])
         )
       );
       allow delete: if isAdmin() && isValidId(userId);
@@ -281,7 +287,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt && (
         isAdmin() || (
           existing().ownerUserId == request.auth.uid &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'vendorType', 'specialty', 'region', 'licenseNumber', 'bio', 'imageKey', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'vendorType', 'specialty', 'region', 'licenseNumber', 'bio', 'imageKey', 'consultationFeeInr', 'languagesSpoken', 'updatedAt'])
         )
       );
       allow delete: if isAdmin() && isValidId(vendorId);
@@ -312,7 +318,7 @@ service cloud.firestore {
         isAdmin() || (
           existing().vendorOwnerUid == request.auth.uid &&
           incoming().approvalStatus == 'pending' &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'brandName', 'category', 'doshaSuitability', 'description', 'symptoms', 'diseases', 'usageInstructions', 'ingredients', 'dosage', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'brandName', 'category', 'doshaSuitability', 'description', 'symptoms', 'diseases', 'usageInstructions', 'ingredients', 'dosage', 'priceInr', 'stockQty', 'unitLabel', 'imageKey', 'approvalStatus', 'dmraStatus', 'dmraFlaggedTerms', 'disclaimerAccepted', 'updatedAt'])
         ) || (
           // Signed-in customer checkout transaction: strictly decrement stockQty on approved listings only
           existing().approvalStatus == 'approved' &&
@@ -392,6 +398,128 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(reviewId) && (
         isAdmin() || existing().authorUserId == request.auth.uid
       );
+    }
+
+    // === Ayurbot 2.0 Collections ===
+
+    function isValidPrakritiAssessment(data) {
+      return data.keys().hasAll(['userId', 'language', 'vataScore', 'pittaScore', 'kaphaScore', 'primaryDosha', 'headline', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'language', 'vataScore', 'pittaScore', 'kaphaScore', 'primaryDosha', 'headline', 'summary', 'dailyRoutine', 'dietTips', 'recommendedCategories', 'createdAt']) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.language in ['en', 'hi'] &&
+        data.vataScore is int && data.vataScore >= 0 && data.vataScore <= 100 &&
+        data.pittaScore is int && data.pittaScore >= 0 && data.pittaScore <= 100 &&
+        data.kaphaScore is int && data.kaphaScore >= 0 && data.kaphaScore <= 100 &&
+        data.primaryDosha in ['vata', 'pitta', 'kapha', 'tridosha'] &&
+        data.headline is string && data.headline.size() <= 160 &&
+        data.summary is string && data.summary.size() <= 800 &&
+        (!('dailyRoutine' in data) || (data.dailyRoutine is list && data.dailyRoutine.size() <= 6)) &&
+        (!('dietTips' in data) || (data.dietTips is list && data.dietTips.size() <= 6)) &&
+        (!('recommendedCategories' in data) || (data.recommendedCategories is list && data.recommendedCategories.size() <= 4)) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidConsultation(data) {
+      return data.keys().hasAll(['customerUserId', 'customerName', 'vendorId', 'vendorOwnerUid', 'vendorName', 'slotDate', 'slotTime', 'language', 'concerns', 'feeInr', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['customerUserId', 'customerName', 'customerPhone', 'vendorId', 'vendorOwnerUid', 'vendorName', 'slotDate', 'slotTime', 'language', 'concerns', 'feeInr', 'status', 'meetingLink', 'createdAt', 'updatedAt']) &&
+        data.customerUserId is string && isValidId(data.customerUserId) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 20)) &&
+        data.vendorId is string && isValidId(data.vendorId) &&
+        data.vendorOwnerUid is string && isValidId(data.vendorOwnerUid) &&
+        data.vendorName is string && data.vendorName.size() >= 2 && data.vendorName.size() <= 100 &&
+        data.slotDate is string && data.slotDate.size() >= 3 && data.slotDate.size() <= 20 &&
+        data.slotTime is string && data.slotTime.size() >= 3 && data.slotTime.size() <= 20 &&
+        data.language in ['en', 'hi'] &&
+        data.concerns is string && data.concerns.size() >= 5 && data.concerns.size() <= 500 &&
+        data.feeInr is number && data.feeInr >= 0 && data.feeInr <= 25000 &&
+        data.status in ['requested', 'confirmed', 'completed', 'cancelled'] &&
+        (!('meetingLink' in data) || (data.meetingLink is string && data.meetingLink.size() <= 250 && (data.meetingLink == '' || data.meetingLink.matches('^https://.+')))) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPrescription(data) {
+      return data.keys().hasAll(['consultationId', 'customerUserId', 'customerName', 'vendorId', 'vendorOwnerUid', 'vendorName', 'notes', 'items', 'createdAt']) &&
+        data.keys().hasOnly(['consultationId', 'customerUserId', 'customerName', 'vendorId', 'vendorOwnerUid', 'vendorName', 'notes', 'lifestyleAdvice', 'items', 'createdAt']) &&
+        data.consultationId is string && isValidId(data.consultationId) &&
+        data.customerUserId is string && isValidId(data.customerUserId) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        data.vendorId is string && isValidId(data.vendorId) &&
+        data.vendorOwnerUid is string && isValidId(data.vendorOwnerUid) &&
+        data.vendorName is string && data.vendorName.size() >= 2 && data.vendorName.size() <= 100 &&
+        data.notes is string && data.notes.size() >= 3 && data.notes.size() <= 600 &&
+        (!('lifestyleAdvice' in data) || (data.lifestyleAdvice is string && data.lifestyleAdvice.size() <= 600)) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 10 &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    match /prakriti_assessments/{assessmentId} {
+      allow get: if isSignedIn() && isValidId(assessmentId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isSignedIn() && isValidId(assessmentId) && isValidPrakritiAssessment(incoming()) &&
+        incoming().userId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(assessmentId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+    }
+
+    match /consultations/{consultationId} {
+      allow get: if isSignedIn() && isValidId(consultationId) && (
+        existing().customerUserId == request.auth.uid ||
+        existing().vendorOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.customerUserId == request.auth.uid ||
+        resource.data.vendorOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() && isValidId(consultationId) && isValidConsultation(incoming()) &&
+        incoming().customerUserId == request.auth.uid &&
+        incoming().status == 'requested' &&
+        (!('meetingLink' in incoming()) || incoming().meetingLink == '');
+      allow update: if isSignedIn() && isValidId(consultationId) && isValidConsultation(incoming()) &&
+        incoming().customerUserId == existing().customerUserId &&
+        incoming().vendorOwnerUid == existing().vendorOwnerUid &&
+        incoming().vendorId == existing().vendorId &&
+        incoming().createdAt == existing().createdAt && (
+        isAdmin() || (
+          existing().status != 'completed' &&
+          existing().status != 'cancelled' && (
+            (existing().vendorOwnerUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'meetingLink', 'updatedAt'])) ||
+            (existing().customerUserId == request.auth.uid &&
+              existing().status == 'requested' &&
+              incoming().status == 'cancelled' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          )
+        )
+      );
+      allow delete: if isAdmin() && isValidId(consultationId);
+    }
+
+    match /prescriptions/{prescriptionId} {
+      allow get: if isSignedIn() && isValidId(prescriptionId) && (
+        existing().customerUserId == request.auth.uid ||
+        existing().vendorOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.customerUserId == request.auth.uid ||
+        resource.data.vendorOwnerUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() && isValidId(prescriptionId) && isValidPrescription(incoming()) &&
+        incoming().vendorOwnerUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/consultations/$(incoming().consultationId));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(prescriptionId);
     }
   }
 }

@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.i18n.AppLanguage
 import com.example.data.model.CartItem
 import com.example.data.model.Medicine
 import com.example.data.model.REVIEW_TARGET_MEDICINE
@@ -50,6 +51,9 @@ class GuestStorefrontViewModel(
 
     private val _feedback = MutableStateFlow<String?>(null)
     val feedback: StateFlow<String?> = _feedback.asStateFlow()
+
+    private val _preferredLanguage = MutableStateFlow(AppLanguage.ENGLISH)
+    val preferredLanguage: StateFlow<AppLanguage> = _preferredLanguage.asStateFlow()
 
     private val _retryTick = MutableStateFlow(0)
 
@@ -129,6 +133,10 @@ class GuestStorefrontViewModel(
 
     fun clearFeedback() {
         _feedback.value = null
+    }
+
+    fun toggleLanguage() {
+        _preferredLanguage.value = _preferredLanguage.value.toggled()
     }
 
     fun setSearchQuery(q: String) {

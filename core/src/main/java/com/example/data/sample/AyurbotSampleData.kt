@@ -1,11 +1,15 @@
 package com.example.data.sample
 
 import com.example.data.model.ApprovalStatus
+import com.example.data.model.ConsultationRecord
+import com.example.data.model.ConsultationStatus
 import com.example.data.model.DoshaType
 import com.example.data.model.GatewayProviderType
 import com.example.data.model.Medicine
 import com.example.data.model.MedicineCategory
 import com.example.data.model.PaymentGateway
+import com.example.data.model.PrescriptionItem
+import com.example.data.model.PrescriptionRecord
 import com.example.data.model.REVIEW_TARGET_MEDICINE
 import com.example.data.model.REVIEW_TARGET_SELLER
 import com.example.data.model.Review
@@ -487,6 +491,69 @@ object AyurbotSampleData {
             feePercent = 1.5,
             instructions = "All major Indian banks supported",
             sortOrder = 3L
+        )
+    )
+
+    val sampleConsultations: List<ConsultationRecord> = listOf(
+        ConsultationRecord(
+            id = "sample_consult_1",
+            customerUserId = "sample_user_cust_1",
+            customerName = "Aarav Sharma",
+            customerPhone = "9876543210",
+            sellerId = "sample_seller_joshi",
+            sellerOwnerUid = "sample_user_seller_1",
+            sellerName = "Dr. Rajesh Joshi Ayurvedalaya",
+            slotDate = "2026-12-28",
+            slotTime = "11:00 AM",
+            language = "en",
+            concerns = "Evening fatigue and irregular sleep cycle over the last month.",
+            feeInr = 499.0,
+            status = ConsultationStatus.CONFIRMED.key,
+            meetingLink = "https://meet.google.com/lookup/ayurbot-demo"
+        )
+    )
+
+    val samplePrescriptions: List<PrescriptionRecord> = listOf(
+        PrescriptionRecord(
+            id = "sample_rx_1",
+            consultationId = "sample_consult_1",
+            customerUserId = "sample_user_cust_1",
+            customerName = "Aarav Sharma",
+            sellerId = "sample_seller_joshi",
+            sellerOwnerUid = "sample_user_seller_1",
+            sellerName = "Dr. Rajesh Joshi Ayurvedalaya",
+            notes = "Focus on calming Vata before bedtime with warm nourishing foods and a consistent wind-down hour.",
+            lifestyleAdvice = "Avoid screens 45 minutes before sleep. Sip warm jeera-fennel water after dinner.",
+            items = listOf(
+                PrescriptionItem(
+                    medicineId = "sample_med_ashwagandha",
+                    medicineName = "KSM-66 Ashwagandha Rasayana",
+                    sellerId = "sample_seller_himalaya_lab",
+                    sellerOwnerUid = "sample_user_seller_1",
+                    sellerName = "Rishikesh Botanical Rasayana Lab",
+                    unitPriceInr = 540.0,
+                    unitLabel = "120g Amber Jar",
+                    imageKey = "churna",
+                    dosage = "1/2 tsp with warm milk",
+                    timing = "After dinner",
+                    durationDays = 30,
+                    quantity = 1
+                ),
+                PrescriptionItem(
+                    medicineId = "sample_med_triphala",
+                    medicineName = "Classical Triphala Churna",
+                    sellerId = "sample_seller_kottakkal",
+                    sellerOwnerUid = "sample_user_seller_2",
+                    sellerName = "Kottakkal Heritage Vaidyasala",
+                    unitPriceInr = 285.0,
+                    unitLabel = "150g Glass Jar",
+                    imageKey = "churna",
+                    dosage = "1 tsp with warm water",
+                    timing = "Before bedtime",
+                    durationDays = 30,
+                    quantity = 1
+                )
+            )
         )
     )
 }

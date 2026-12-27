@@ -2,9 +2,12 @@ package com.example.data.repository
 
 import android.content.Context
 import com.example.core.R
+import com.example.core.compliance.DmraComplianceEngine
 import com.example.data.model.ApprovalStatus
 import com.example.data.model.BOOTSTRAPPED_ADMIN_EMAIL
 import com.example.data.model.CartItem
+import com.example.data.model.ConsultationRecord
+import com.example.data.model.ConsultationStatus
 import com.example.data.model.DoshaType
 import com.example.data.model.FIRESTORE_SELLERS_COLLECTION
 import com.example.data.model.MAX_CART_QTY_PER_ITEM
@@ -15,6 +18,9 @@ import com.example.data.model.OrderRecord
 import com.example.data.model.OrderStatus
 import com.example.data.model.PaymentGateway
 import com.example.data.model.PendingSignupDraft
+import com.example.data.model.PrakritiAssessmentRecord
+import com.example.data.model.PrescriptionItem
+import com.example.data.model.PrescriptionRecord
 import com.example.data.model.REVIEW_TARGET_MEDICINE
 import com.example.data.model.REVIEW_TARGET_SELLER
 import com.example.data.model.Review
@@ -55,6 +61,9 @@ private fun DocumentSnapshot.toSeller(): Seller = Seller(
     imageKey = getString("imageKey") ?: "clinic",
     approvalStatus = getString("approvalStatus") ?: ApprovalStatus.PENDING.key,
     moderationNote = getString("moderationNote").orEmpty(),
+    consultationFeeInr = getDouble("consultationFeeInr") ?: 499.0,
+    languagesSpoken = (get("languagesSpoken") as? List<*>)?.mapNotNull { it as? String }?.takeIf { it.isNotEmpty() }
+        ?: listOf("en", "hi"),
     createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
     updatedAt = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
 )
@@ -82,8 +91,80 @@ private fun DocumentSnapshot.toMedicine(): Medicine = Medicine(
     approvalStatus = getString("approvalStatus") ?: ApprovalStatus.PENDING.key,
     sellerApprovalStatus = getString("vendorApprovalStatus") ?: ApprovalStatus.PENDING.key,
     moderationNote = getString("moderationNote").orEmpty(),
+    dmraStatus = getString("dmraStatus") ?: "screened",
+    dmraFlaggedTerms = (get("dmraFlaggedTerms") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+    disclaimerAccepted = getBoolean("disclaimerAccepted") ?: true,
     createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
     updatedAt = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+)
+
+private fun DocumentSnapshot.toConsultationRecord(): ConsultationRecord = ConsultationRecord(
+    id = id,
+    customerUserId = getString("customerUserId").orEmpty(),
+    customerName = getString("customerName").orEmpty(),
+    customerPhone = getString("customerPhone").orEmpty(),
+    sellerId = getString("vendorId").orEmpty(),
+    sellerOwnerUid = getString("vendorOwnerUid").orEmpty(),
+    sellerName = getString("vendorName").orEmpty(),
+    slotDate = getString("slotDate").orEmpty(),
+    slotTime = getString("slotTime").orEmpty(),
+    language = getString("language") ?: "en",
+    concerns = getString("concerns").orEmpty(),
+    feeInr = getDouble("feeInr") ?: 499.0,
+    status = getString("status") ?: ConsultationStatus.REQUESTED.key,
+    meetingLink = getString("meetingLink").orEmpty(),
+    createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+    updatedAt = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+)
+
+private fun DocumentSnapshot.toPrescriptionRecord(): PrescriptionRecord {
+    val rawItems = (get("items") as? List<*>).orEmpty()
+    val items = rawItems.mapNotNull { entry ->
+        val map = entry as? Map<*, *> ?: return@mapNotNull null
+        PrescriptionItem(
+            medicineId = map["medicineId"] as? String ?: "",
+            medicineName = map["medicineName"] as? String ?: "",
+            sellerId = (map["vendorId"] as? String) ?: (map["sellerId"] as? String).orEmpty(),
+            sellerOwnerUid = (map["vendorOwnerUid"] as? String) ?: (map["sellerOwnerUid"] as? String).orEmpty(),
+            sellerName = (map["vendorName"] as? String) ?: (map["sellerName"] as? String).orEmpty(),
+            unitPriceInr = (map["unitPriceInr"] as? Number)?.toDouble() ?: 0.0,
+            unitLabel = map["unitLabel"] as? String ?: "",
+            imageKey = map["imageKey"] as? String ?: "churna",
+            dosage = map["dosage"] as? String ?: "",
+            timing = map["timing"] as? String ?: "",
+            durationDays = (map["durationDays"] as? Number)?.toInt() ?: 30,
+            quantity = (map["quantity"] as? Number)?.toInt() ?: 1
+        )
+    }
+    return PrescriptionRecord(
+        id = id,
+        consultationId = getString("consultationId").orEmpty(),
+        customerUserId = getString("customerUserId").orEmpty(),
+        customerName = getString("customerName").orEmpty(),
+        sellerId = getString("vendorId").orEmpty(),
+        sellerOwnerUid = getString("vendorOwnerUid").orEmpty(),
+        sellerName = getString("vendorName").orEmpty(),
+        notes = getString("notes").orEmpty(),
+        lifestyleAdvice = getString("lifestyleAdvice").orEmpty(),
+        items = items,
+        createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+    )
+}
+
+private fun DocumentSnapshot.toPrakritiAssessmentRecord(): PrakritiAssessmentRecord = PrakritiAssessmentRecord(
+    id = id,
+    userId = getString("userId").orEmpty(),
+    language = getString("language") ?: "en",
+    vataScore = (getLong("vataScore") ?: 33L).toInt(),
+    pittaScore = (getLong("pittaScore") ?: 33L).toInt(),
+    kaphaScore = (getLong("kaphaScore") ?: 34L).toInt(),
+    primaryDosha = getString("primaryDosha") ?: DoshaType.TRIDOSHA.key,
+    headline = getString("headline").orEmpty(),
+    summary = getString("summary").orEmpty(),
+    dailyRoutine = (get("dailyRoutine") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+    dietTips = (get("dietTips") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+    recommendedCategories = (get("recommendedCategories") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+    createdAt = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
 )
 
 private fun DocumentSnapshot.toOrderRecord(): OrderRecord = OrderRecord(
@@ -308,6 +389,26 @@ class AyurbotRepository(
                 updates["role"] = role.key
             }
             db.collection("users").document(uid).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePreferredLanguage(langCode: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val safeLang = if (langCode.equals("hi", ignoreCase = true)) "hi" else "en"
+        val path = "users/$uid"
+        return try {
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "preferredLang" to safeLang,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -800,7 +901,9 @@ class AyurbotRepository(
         region: String,
         licenseNumber: String,
         bio: String,
-        imageKey: String = "clinic"
+        imageKey: String = "clinic",
+        consultationFeeInr: Double = 499.0,
+        languagesSpoken: List<String> = listOf("en", "hi")
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val docRef = db.collection(FIRESTORE_SELLERS_COLLECTION).document()
@@ -809,6 +912,9 @@ class AyurbotRepository(
             require(specialty.trim().length >= 2) { "Specialty required" }
             require(region.trim().length >= 2) { "Region required" }
             require(licenseNumber.trim().length >= 2) { "AYUSH / registration license required" }
+            val safeFee = consultationFeeInr.coerceIn(0.0, 25000.0)
+            val safeLangs = languagesSpoken.map { it.trim().lowercase() }.filter { it in setOf("en", "hi") }
+                .distinct().ifEmpty { listOf("en", "hi") }
             val payload = mapOf(
                 "ownerUserId" to uid,
                 "name" to name.trim().take(100),
@@ -818,6 +924,8 @@ class AyurbotRepository(
                 "licenseNumber" to licenseNumber.trim().take(60),
                 "bio" to bio.trim().take(500).ifBlank { null },
                 "imageKey" to imageKey,
+                "consultationFeeInr" to safeFee,
+                "languagesSpoken" to safeLangs,
                 "approvalStatus" to ApprovalStatus.PENDING.key,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -848,7 +956,8 @@ class AyurbotRepository(
         priceInr: Double,
         stockQty: Long,
         unitLabel: String,
-        imageKey: String
+        imageKey: String,
+        disclaimerAccepted: Boolean = true
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val docRef = if (existingMedicineId.isNullOrBlank()) {
@@ -861,6 +970,18 @@ class AyurbotRepository(
             require(description.trim().length >= 5) { "Description must be at least 5 characters" }
             require(priceInr > 0 && priceInr <= 100000) { "Enter a valid price in INR" }
             require(stockQty in 0..100000) { "Enter a valid stock count" }
+            require(disclaimerAccepted) { "Please confirm the DMRA 1954 compliance declaration." }
+
+            val dmraReport = DmraComplianceEngine.evaluateMedicineFields(
+                name = name,
+                description = description,
+                symptoms = symptoms,
+                diseases = diseases,
+                usageInstructions = usageInstructions
+            )
+            require(!dmraReport.hasBlockingViolations) {
+                "DMRA compliance violation: ${dmraReport.issues.first { it.severity == com.example.core.compliance.DmraSeverity.BLOCK }.term}"
+            }
 
             if (existingMedicineId.isNullOrBlank()) {
                 val payload = mapOf(
@@ -884,6 +1005,9 @@ class AyurbotRepository(
                     "imageKey" to imageKey,
                     "approvalStatus" to ApprovalStatus.PENDING.key,
                     "vendorApprovalStatus" to seller.approvalStatus,
+                    "dmraStatus" to dmraReport.status.key,
+                    "dmraFlaggedTerms" to dmraReport.flaggedTerms.take(10),
+                    "disclaimerAccepted" to true,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
@@ -899,6 +1023,9 @@ class AyurbotRepository(
                     "unitLabel" to unitLabel.trim().take(30).ifBlank { "100g Jar" },
                     "imageKey" to imageKey,
                     "approvalStatus" to ApprovalStatus.PENDING.key,
+                    "dmraStatus" to dmraReport.status.key,
+                    "dmraFlaggedTerms" to dmraReport.flaggedTerms.take(10),
+                    "disclaimerAccepted" to true,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 updates["brandName"] = brandName.trim().take(100)
@@ -959,6 +1086,309 @@ class AyurbotRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // =========================================================================
+    // Ayurbot 2.0: Prakriti Assessments, Tele-Consultations & E-Prescriptions
+    // =========================================================================
+
+    fun observeLatestPrakritiAssessment(userId: String): Flow<PrakritiAssessmentRecord?> = flow {
+        emitAll(
+            db.collection("prakriti_assessments")
+                .whereEqualTo("userId", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.documents.map { it.toPrakritiAssessmentRecord() }
+                        .maxByOrNull { it.createdAt?.seconds ?: 0L }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, "prakriti_assessments")
+        )
+    }
+
+    suspend fun savePrakritiAssessment(
+        assessment: PrakritiAssessmentRecord,
+        updateProfileDosha: Boolean = true
+    ): Result<String> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val docRef = db.collection("prakriti_assessments").document()
+        return try {
+            val payload = mapOf(
+                "userId" to uid,
+                "language" to if (assessment.language == "hi") "hi" else "en",
+                "vataScore" to assessment.vataScore.coerceIn(0, 100),
+                "pittaScore" to assessment.pittaScore.coerceIn(0, 100),
+                "kaphaScore" to assessment.kaphaScore.coerceIn(0, 100),
+                "primaryDosha" to DoshaType.fromKey(assessment.primaryDosha).key,
+                "headline" to assessment.headline.trim().take(160),
+                "summary" to assessment.summary.trim().take(800),
+                "dailyRoutine" to assessment.dailyRoutine.map { it.trim().take(240) }.filter { it.isNotEmpty() }.take(6),
+                "dietTips" to assessment.dietTips.map { it.trim().take(240) }.filter { it.isNotEmpty() }.take(6),
+                "recommendedCategories" to assessment.recommendedCategories.map { it.trim().lowercase() }.take(4),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            if (updateProfileDosha) {
+                db.collection("users").document(uid).update(
+                    mapOf(
+                        "doshaProfile" to DoshaType.fromKey(assessment.primaryDosha).key,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeCustomerConsultations(userId: String): Flow<List<ConsultationRecord>> = flow {
+        emitAll(
+            db.collection("consultations")
+                .whereEqualTo("customerUserId", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.documents.map { it.toConsultationRecord() }
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, "consultations")
+        )
+    }
+
+    fun observeSellerConsultations(userId: String): Flow<List<ConsultationRecord>> = flow {
+        emitAll(
+            db.collection("consultations")
+                .whereEqualTo("vendorOwnerUid", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.documents.map { it.toConsultationRecord() }
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, "consultations")
+        )
+    }
+
+    suspend fun bookConsultation(
+        seller: Seller,
+        customerName: String,
+        customerPhone: String,
+        slotDate: String,
+        slotTime: String,
+        language: String,
+        concerns: String
+    ): Result<String> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val docRef = db.collection("consultations").document()
+        return try {
+            require(seller.id.isNotBlank() && seller.ownerUserId.isNotBlank()) { "Please choose a verified live Vaidya." }
+            require(slotDate.isNotBlank() && slotTime.isNotBlank()) { "Select a preferred date and time slot." }
+            require(concerns.trim().length >= 5) { "Share a brief note about your wellness goal (min 5 chars)." }
+            val safeLang = if (language.equals("hi", ignoreCase = true)) "hi" else "en"
+            val payload = mapOf(
+                "customerUserId" to uid,
+                "customerName" to customerName.trim().take(80).ifBlank { "Ayurbot Member" },
+                "customerPhone" to customerPhone.trim().take(20),
+                "vendorId" to seller.id,
+                "vendorOwnerUid" to seller.ownerUserId,
+                "vendorName" to seller.name.trim().take(100),
+                "slotDate" to slotDate.trim().take(20),
+                "slotTime" to slotTime.trim().take(20),
+                "language" to safeLang,
+                "concerns" to concerns.trim().take(500),
+                "feeInr" to seller.consultationFeeInr.coerceIn(0.0, 25000.0),
+                "status" to ConsultationStatus.REQUESTED.key,
+                "meetingLink" to "",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateConsultationStatus(
+        consultationId: String,
+        newStatus: ConsultationStatus,
+        meetingLink: String? = null
+    ): Result<Unit> {
+        val path = "consultations/$consultationId"
+        return try {
+            requireUserId()
+            val cleanLink = meetingLink?.trim().orEmpty()
+            if (cleanLink.isNotEmpty()) {
+                require(cleanLink.startsWith("https://", ignoreCase = true) && cleanLink.length <= 250) {
+                    "Enter a valid https:// video call link (Meet, Jitsi, or WhatsApp)."
+                }
+            }
+            val updates = mutableMapOf<String, Any>(
+                "status" to newStatus.key,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (meetingLink != null) {
+                updates["meetingLink"] = cleanLink
+            }
+            db.collection("consultations").document(consultationId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeCustomerPrescriptions(userId: String): Flow<List<PrescriptionRecord>> = flow {
+        emitAll(
+            db.collection("prescriptions")
+                .whereEqualTo("customerUserId", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.documents.map { it.toPrescriptionRecord() }
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, "prescriptions")
+        )
+    }
+
+    fun observeSellerPrescriptions(userId: String): Flow<List<PrescriptionRecord>> = flow {
+        emitAll(
+            db.collection("prescriptions")
+                .whereEqualTo("vendorOwnerUid", userId)
+                .snapshots()
+                .map { snap ->
+                    snap.documents.map { it.toPrescriptionRecord() }
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logFirestoreErrors(userId, OperationType.LIST, "prescriptions")
+        )
+    }
+
+    suspend fun createPrescription(
+        consultation: ConsultationRecord,
+        notes: String,
+        lifestyleAdvice: String,
+        items: List<PrescriptionItem>
+    ): Result<String> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val docRef = db.collection("prescriptions").document()
+        return try {
+            require(consultation.id.isNotBlank() && consultation.customerUserId.isNotBlank()) {
+                "Invalid consultation reference."
+            }
+            require(notes.trim().length >= 3) { "Please add brief clinical or wellness notes." }
+            require(items.isNotEmpty()) { "Select at least one approved medicine for the e-prescription." }
+
+            val itemMaps = items.take(10).map { item ->
+                mapOf(
+                    "medicineId" to item.medicineId,
+                    "medicineName" to item.medicineName.trim().take(100),
+                    "vendorId" to item.sellerId.ifBlank { consultation.sellerId },
+                    "vendorOwnerUid" to item.sellerOwnerUid.ifBlank { uid },
+                    "vendorName" to item.sellerName.ifBlank { consultation.sellerName }.take(100),
+                    "unitPriceInr" to item.unitPriceInr.coerceAtLeast(0.0),
+                    "unitLabel" to item.unitLabel.take(30),
+                    "imageKey" to item.imageKey.take(40),
+                    "dosage" to item.dosage.trim().take(120),
+                    "timing" to item.timing.trim().take(120),
+                    "durationDays" to item.durationDays.coerceIn(1, 180),
+                    "quantity" to item.quantity.coerceIn(1, 10)
+                )
+            }
+            val payload = mapOf(
+                "consultationId" to consultation.id,
+                "customerUserId" to consultation.customerUserId,
+                "customerName" to consultation.customerName.trim().take(80),
+                "vendorId" to consultation.sellerId,
+                "vendorOwnerUid" to uid,
+                "vendorName" to consultation.sellerName.trim().take(100),
+                "notes" to notes.trim().take(600),
+                "lifestyleAdvice" to lifestyleAdvice.trim().take(600),
+                "items" to itemMaps,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            db.collection("consultations").document(consultation.id).update(
+                mapOf(
+                    "status" to ConsultationStatus.COMPLETED.key,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addPrescriptionToCartValidated(items: List<PrescriptionItem>): Result<String> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        if (items.isEmpty()) return Result.failure(IllegalArgumentException("No medicines listed in this prescription."))
+        var added = 0
+        var skipped = 0
+        return try {
+            for (item in items) {
+                val medSnap = db.collection("medicines").document(item.medicineId).get().await()
+                val approved = medSnap.exists() &&
+                    medSnap.getString("approvalStatus") == ApprovalStatus.APPROVED.key &&
+                    medSnap.getString("vendorApprovalStatus") == ApprovalStatus.APPROVED.key
+                val liveStock = (medSnap.getLong("stockQty") ?: 0L).coerceAtLeast(0L)
+                if (!approved || liveStock <= 0L) {
+                    skipped++
+                    continue
+                }
+                val maxAllowed = liveStock.coerceAtMost(MAX_CART_QTY_PER_ITEM.toLong()).toInt()
+                val targetQty = item.quantity.coerceIn(1, maxAllowed)
+                val cartRef = db.collection("users").document(uid).collection("cart").document(item.medicineId)
+                val existing = cartRef.get().await()
+                if (existing.exists()) {
+                    val cur = (existing.getLong("quantity") ?: 0L).toInt()
+                    val next = (cur + targetQty).coerceIn(1, maxAllowed)
+                    cartRef.update(
+                        mapOf(
+                            "quantity" to next.toLong(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    cartRef.set(
+                        mapOf(
+                            "medicineId" to item.medicineId,
+                            "medicineName" to (medSnap.getString("name") ?: item.medicineName).take(100),
+                            "vendorId" to (medSnap.getString("vendorId") ?: item.sellerId),
+                            "vendorOwnerUid" to (medSnap.getString("vendorOwnerUid") ?: item.sellerOwnerUid),
+                            "vendorName" to (medSnap.getString("vendorName") ?: item.sellerName).take(100),
+                            "unitPriceInr" to (medSnap.getDouble("priceInr") ?: item.unitPriceInr),
+                            "unitLabel" to (medSnap.getString("unitLabel") ?: item.unitLabel).take(30),
+                            "imageKey" to (medSnap.getString("imageKey") ?: item.imageKey).take(40),
+                            "quantity" to targetQty.toLong(),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+                added++
+            }
+            val msg = buildString {
+                append("Added $added prescription item(s) to cart")
+                if (skipped > 0) append(" ($skipped unavailable/out of stock)")
+                append(".")
+            }
+            Result.success(msg)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "users/$uid/cart")
             Result.failure(e)
         }
     }

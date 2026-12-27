@@ -71,3 +71,14 @@
 - [x] Streamline `:app` to Customer-only (4 tabs + *"Sell on Ayurbot"* launcher to `in.ayurbot.sellers`) and build 5-tab `:sellers` app (**Clinics**, **Medicines**, **Orders**, **Reviews**, **Account**).
 - [ ] Register `in.ayurbot.sellers` (with debug, upload, and Play App Signing SHA-1/SHA-256) in Firebase Console and drop `google-services.json` into `sellers/`.
 
+## Epic 11 — Ayurbot 2.0: AI Prakriti, Tele-Consults, DMRA & Bilingual UX *(Done)*
+- [x] Provision **Firebase AI Logic** + **App Check** (`core/security/AppCheckInit.kt`, `recaptcha_site_key` in `:core` `firebase_applet_config.xml`, removed unused `GEMINI_API_KEY` comment from `.env.example`).
+- [x] Build bilingual **English / Hindi** string layer (`AppLanguage.kt`, `LanguageTogglePill`, `users.preferredLang` persistence) across `:app` and `:sellers`.
+- [x] Build **DMRA 1954 Compliance Engine** (`DmraComplianceEngine.kt`) with EN/Hinglish/HI hard-block & warning checks, mandatory Seller checkbox, and *"DMRA Screened"* / *"Wellness Support • Traditional Use"* badges.
+- [x] Build provider-agnostic **AI Prakriti Quiz & Streaming Wellness Assistant** (`AiProvider.kt`, pure-Kotlin `AyurbotAiService.kt` + `PrakritiJsonParser`, swappable `FirebaseAiTextProvider.kt`, `AiWellnessViewModel.kt`, `AiWellnessScreen.kt`) with neutral `AiJsonSchema`, `gemini-4-hydrogen` + `gemini-3.5-flash-lite` fallback, real error/retry states, and persistent non-diagnostic disclaimers.
+- [x] Build **Tele-Consultations & E-Prescriptions** (`ConsultScreen.kt`, `SellerConsultsTab.kt`, atomic *"Add All Rx Items to Cart"* validation, HTTPS-only meeting links).
+- [x] Expand Customer `:app` bottom nav to 5 tabs (**Shop · AI Quiz · Consult · Cart · Account**) and `:sellers` to 5 tabs (**Clinics · Medicines · Consults · Orders · Account**).
+- [x] Update & deploy `firestore.rules` (strict owner/seller scoping for `prakriti_assessments`, `consultations`, `prescriptions`) + extend `firestore.test.js`.
+- [x] Add JVM unit tests (`DmraComplianceEngineTest`, `ConsultationAndLanguageTest`, `AyurbotAiServiceTest`).
+- [x] Sync all 5 root documentation files (`PROJECT_GOALS.md`, `PRODUCTION_ROADMAP.md`, `BACKEND_ARCHITECTURE.md`, `AUTH_AND_OTP_SPEC.md`, `TASKS_AND_EPICS.md`).
+- [ ] Register `in.ayurbot.sellers` in Firebase Console and drop `sellers/google-services.json` before production release.

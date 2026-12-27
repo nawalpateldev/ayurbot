@@ -3,18 +3,19 @@
 > **Brand**: Ayurbot (`ayurbot.in`)  
 > **Application ID (Android)**: `com.aistudio.ayurbot.krmvxa`  
 > **Visual Identity**: **Obsidian & Champagne Luxe** (Crisp Alabaster `#F7F7F8`, White Hairline Cards `#FFFFFF`/`#E2E4E9`, Obsidian `#16181D`, Champagne Gold `#A97535`, Emerald Micro-Badges `#0F7B55`)  
-> **Last Updated**: 2026-12-24
+> **Last Updated**: 2026-12-27
 
 ---
 
 ## 1. Mission & Vision
 
-**Ayurbot** is a trusted, multi-vendor Ayurvedic e-commerce ecosystem connecting health-conscious shoppers directly with verified regional **Vaidhyas, Ayurvedic clinics, organizations, and GMP manufacturers** across India.
+**Ayurbot** is a trusted, multi-seller Ayurvedic **consult-to-commerce** ecosystem connecting urban India wellness shoppers (bilingual **English + Hindi**) directly with verified regional **Vaidhyas, Ayurvedic clinics, organizations, and GMP manufacturers** across India.
 
-The platform solves three core market problems:
-1. **Discovery Accuracy**: Shoppers search by symptoms, diseases, traditional formulations, dosha balance, brand names, or specific Vaidyas—receiving *only* genuinely relevant medicines where keywords match product details or stated medicinal uses.
-2. **Trust & Moderation**: No vendor or medicine goes live without Admin review and approval. Dual verified-purchase reviews—with optional customer photos—cover **both** the medicine and the seller/Vaidya.
-3. **Financial & Operational Governance**: Vendors get mobile + desktop operational portals, while Platform Admins manage approvals, dynamic payment gateways, refunds, and vendor settlements from a dedicated web-only console.
+The platform solves four core market problems:
+1. **Discovery & Prakriti Guidance**: Shoppers explore via a bilingual **AI Prakriti quiz & wellness Q&A** (powered by Firebase AI Logic with App Check) or search strictly by symptoms, diseases, formulations, dosha balance, brand, or Vaidya.
+2. **Consult-to-Commerce Continuity**: Shoppers book 1:1 verified Vaidya tele-consultations, join video calls via seller-supplied HTTPS links, receive digital e-prescriptions, and add all prescribed approved items to cart in one tap.
+3. **Trust, Moderation & DMRA Compliance**: Listings are screened against India's **Drugs & Magic Remedies Act (DMRA), 1954** with hard blocks on prohibited claims; Admin approves every seller and medicine; dual verified-purchase reviews support optional photos.
+4. **Financial & Operational Governance**: Sellers use the standalone **Ayurbot Sellers** app (`in.ayurbot.sellers`) and web portal, while Platform Admins manage approvals, gateways, refunds, and settlements from a dedicated web-only console.
 
 ---
 
@@ -22,8 +23,8 @@ The platform solves three core market problems:
 
 | Surface | Repository | Primary Users | Purpose |
 | :--- | :--- | :--- | :--- |
-| **Customer Android App** | Android repo (this workspace) | Guest & Signed-in Shoppers | Open Flipkart-style storefront without login, strict symptom/Vaidya search, wishlist, recently viewed, live stock checks, authenticated checkout, order tracking, invoices, and photo-attached medicine & seller reviews. |
-| **Vendor Android App** | Android repo (this workspace) | Vaidyas, Clinics & Manufacturers | On-the-go clinic switcher, low-stock alerts, medicine creation/editing (re-enters Pending moderation on edits), order status updates with courier tracking IDs/notes, moderation feedback visibility, and review viewing. |
+| **Customer Android App (`:app`)** | Android repo (this workspace) | Guest & Signed-in Shoppers | Open storefront without login, bilingual EN/HI toggle, AI Prakriti quiz & streaming wellness assistant, Vaidya tele-consult booking & one-tap e-prescription cart, strict search, wishlist, live stock checks, atomic checkout, order tracking, and photo reviews. |
+| **Ayurbot Sellers Android App (`:sellers`)** | Android repo (this workspace) | Vaidyas, Clinics & Manufacturers | Standalone app (`in.ayurbot.sellers`) with clinic switcher, consultation fee & languages config, live DMRA 1954 claim screening on medicine listings, incoming tele-consult confirmation (HTTPS meeting links), e-prescription builder, order dispatch tracking, and review viewing. |
 | **Seller Web Portal** (`/seller/*`) | Separate repo: **`ayurbot-backend`** (React + Laravel API) | Vaidyas, Clinics & Manufacturers | Desktop-grade bulk medicine CSV/Excel import & export, full inventory matrix, printable packing/shipping slips, clinic license document uploads, moderation resubmissions, customer review replies, and read-only earnings/refunds/balance ledger (`+ / - / 0`) & payout UTR history. |
 | **Admin Web Dashboard** (`/admin/*`, **Web-Only**) | Separate repo: **`ayurbot-backend`** (React + Laravel API) | Platform Administrators | Analytics KPIs, Vendor & Medicine approval/rejection queues with mandatory `moderationNote`, cross-vendor order monitor, user directory, dynamic payment gateway config, review & photo moderation, immutable `audit_logs`, and **Vendor Payments, Refunds & Balance Reconciliation Reports** (*Transfer Due*, *Recovery Due*, *On Hold*, *Settled*). |
 

@@ -17,7 +17,11 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.BuildConfig
 import com.example.core.R as CoreR
+import com.example.core.ai.AyurbotAiService
+import com.example.core.ai.FirebaseAiTextProvider
+import com.example.core.security.configureAppCheck
 import com.example.data.model.CartItem
 import com.example.data.model.PendingSignupDraft
 import com.example.data.repository.AyurbotRepository
@@ -25,6 +29,7 @@ import com.example.ui.AyurbotAppShell
 import com.example.ui.GuestAppShell
 import com.example.ui.auth.AuthScreen
 import com.example.ui.theme.AyurbotTheme
+import com.example.ui.viewmodel.AiWellnessViewModel
 import com.example.ui.viewmodel.AyurbotViewModel
 import com.example.ui.viewmodel.GuestStorefrontViewModel
 import com.google.firebase.Firebase
@@ -35,6 +40,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent, BuildConfig.DEBUG)
         enableEdgeToEdge()
         setContent {
             AyurbotTheme {
@@ -77,6 +83,17 @@ private fun AyurbotRoot() {
         }
     )
 
+    val aiWellnessViewModel: AiWellnessViewModel = viewModel(
+        key = "ai_wellness",
+        factory = viewModelFactory {
+            initializer {
+                AiWellnessViewModel(
+                    aiService = AyurbotAiService(provider = FirebaseAiTextProvider())
+                )
+            }
+        }
+    )
+
     val user = currentUser
     if (user == null) {
         if (showAuthScreen) {
@@ -93,6 +110,7 @@ private fun AyurbotRoot() {
         } else {
             GuestAppShell(
                 viewModel = guestViewModel,
+                aiViewModel = aiWellnessViewModel,
                 onRequestSignIn = { showAuthScreen = true }
             )
         }
@@ -128,7 +146,10 @@ private fun AyurbotRoot() {
                     pendingGuestWishlist = emptySet()
                 }
             }
-            AyurbotAppShell(viewModel = ayurbotViewModel)
+            AyurbotAppShell(
+                viewModel = ayurbotViewModel,
+                aiViewModel = aiWellnessViewModel
+            )
         }
     }
 }

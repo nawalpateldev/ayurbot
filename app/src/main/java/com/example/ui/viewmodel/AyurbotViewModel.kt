@@ -3,13 +3,20 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.ai.PrakritiAnalysisResult
+import com.example.core.i18n.AppLanguage
 import com.example.data.model.CartItem
+import com.example.data.model.ConsultationRecord
+import com.example.data.model.ConsultationStatus
 import com.example.data.model.DoshaType
 import com.example.data.model.Medicine
 import com.example.data.model.OrderRecord
 import com.example.data.model.OrderStatus
 import com.example.data.model.PaymentGateway
 import com.example.data.model.PendingSignupDraft
+import com.example.data.model.PrakritiAssessmentRecord
+import com.example.data.model.PrescriptionItem
+import com.example.data.model.PrescriptionRecord
 import com.example.data.model.REVIEW_TARGET_MEDICINE
 import com.example.data.model.REVIEW_TARGET_SELLER
 import com.example.data.model.Review
@@ -84,6 +91,9 @@ class AyurbotViewModel(
     private val _sampleWishlistIds = MutableStateFlow<Set<String>>(emptySet())
     private val _sampleReviews = MutableStateFlow<List<Review>>(emptyList())
     private val _sampleOrders = MutableStateFlow<List<OrderRecord>>(emptyList())
+    private val _sampleConsultations = MutableStateFlow<List<ConsultationRecord>>(emptyList())
+    private val _samplePrescriptions = MutableStateFlow<List<PrescriptionRecord>>(emptyList())
+    private val _localLanguageOverride = MutableStateFlow<AppLanguage?>(null)
 
     val userProfile: StateFlow<UiState<UserProfile?>> =
         _retryTick.flatMapLatest { repository.observeUserProfile(currentUserId) }
@@ -167,6 +177,64 @@ class AyurbotViewModel(
                 is UiState.Success -> UiState.Success(liveState.data + sampleList)
                 is UiState.Error -> if (sampleList.isNotEmpty()) UiState.Success(sampleList) else liveState
                 is UiState.Loading -> if (sampleList.isNotEmpty()) UiState.Success(sampleList) else UiState.Loading
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = UiState.Loading
+        )
+
+    val preferredLanguage: StateFlow<AppLanguage> =
+        combine(userProfile, _localLanguageOverride) { profileState, overrideLang ->
+            overrideLang ?: AppLanguage.fromCode((profileState as? UiState.Success)?.data?.preferredLang)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = AppLanguage.ENGLISH
+        )
+
+    val latestPrakritiAssessment: StateFlow<PrakritiAssessmentRecord?> =
+        _retryTick.flatMapLatest { repository.observeLatestPrakritiAssessment(currentUserId) }
+            .catch { emit(null) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = null
+            )
+
+    val consultations: StateFlow<UiState<List<ConsultationRecord>>> =
+        combine(
+            _retryTick.flatMapLatest { repository.observeCustomerConsultations(currentUserId) }
+                .toUiStateFlow("consultations"),
+            _sampleConsultations
+        ) { liveState, localList ->
+            when (liveState) {
+                is UiState.Success -> {
+                    val base = if (liveState.data.isEmpty() && localList.isEmpty()) AyurbotSampleData.sampleConsultations else liveState.data
+                    UiState.Success(localList + base)
+                }
+                is UiState.Error -> if (localList.isNotEmpty()) UiState.Success(localList) else liveState
+                is UiState.Loading -> if (localList.isNotEmpty()) UiState.Success(localList) else UiState.Loading
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = UiState.Loading
+        )
+
+    val prescriptions: StateFlow<UiState<List<PrescriptionRecord>>> =
+        combine(
+            _retryTick.flatMapLatest { repository.observeCustomerPrescriptions(currentUserId) }
+                .toUiStateFlow("prescriptions"),
+            _samplePrescriptions
+        ) { liveState, localList ->
+            when (liveState) {
+                is UiState.Success -> {
+                    val base = if (liveState.data.isEmpty() && localList.isEmpty()) AyurbotSampleData.samplePrescriptions else liveState.data
+                    UiState.Success(localList + base)
+                }
+                is UiState.Error -> if (localList.isNotEmpty()) UiState.Success(localList) else liveState
+                is UiState.Loading -> if (localList.isNotEmpty()) UiState.Success(localList) else UiState.Loading
             }
         }.stateIn(
             scope = viewModelScope,
@@ -508,6 +576,139 @@ class AyurbotViewModel(
         }
         runAction("Thank you for reviewing $targetName.") {
             repository.submitReview(targetType, targetId, targetName, rating, comment, currentName, photoUrls)
+        }
+    }
+
+    fun toggleLanguage() {
+        val next = preferredLanguage.value.toggled()
+        _localLanguageOverride.value = next
+        viewModelScope.launch {
+            repository.updatePreferredLanguage(next.code)
+        }
+    }
+
+    fun savePrakritiAssessment(result: PrakritiAnalysisResult) {
+        val record = PrakritiAssessmentRecord(
+            userId = currentUserId,
+            language = preferredLanguage.value.code,
+            vataScore = result.vataScore,
+            pittaScore = result.pittaScore,
+            kaphaScore = result.kaphaScore,
+            primaryDosha = result.primaryDosha,
+            headline = result.headline,
+            summary = result.summary,
+            dailyRoutine = result.dailyRoutine,
+            dietTips = result.dietTips,
+            recommendedCategories = result.recommendedCategories
+        )
+        runAction("Dosha constitution saved to your profile.") {
+            repository.savePrakritiAssessment(record, updateProfileDosha = true).map { }
+        }
+    }
+
+    fun bookConsultation(
+        seller: Seller,
+        slotDate: String,
+        slotTime: String,
+        language: String,
+        concerns: String
+    ) {
+        val profile = (userProfile.value as? UiState.Success)?.data
+        val customerName = profile?.displayName?.ifBlank { "Ayurbot Member" } ?: "Ayurbot Member"
+        val customerPhone = profile?.phone.orEmpty()
+        if (AyurbotSampleData.isSampleId(seller.id)) {
+            val preview = ConsultationRecord(
+                id = "sample_consult_${System.currentTimeMillis()}",
+                customerUserId = currentUserId,
+                customerName = customerName,
+                customerPhone = customerPhone,
+                sellerId = seller.id,
+                sellerOwnerUid = seller.ownerUserId,
+                sellerName = seller.name,
+                slotDate = slotDate,
+                slotTime = slotTime,
+                language = language,
+                concerns = concerns,
+                feeInr = seller.consultationFeeInr,
+                status = ConsultationStatus.REQUESTED.key
+            )
+            _sampleConsultations.value = listOf(preview) + _sampleConsultations.value
+            _feedback.value = "Consultation requested with ${seller.name} (preview)."
+            return
+        }
+        runAction("Consultation requested with ${seller.name}.") {
+            repository.bookConsultation(
+                seller = seller,
+                customerName = customerName,
+                customerPhone = customerPhone,
+                slotDate = slotDate,
+                slotTime = slotTime,
+                language = language,
+                concerns = concerns
+            ).map { }
+        }
+    }
+
+    fun cancelConsultation(consultationId: String) {
+        if (AyurbotSampleData.isSampleId(consultationId)) {
+            _sampleConsultations.value = _sampleConsultations.value.map {
+                if (it.id == consultationId) it.copy(status = ConsultationStatus.CANCELLED.key) else it
+            }
+            _feedback.value = "Consultation cancelled (preview)."
+            return
+        }
+        runAction("Consultation cancelled.") {
+            repository.updateConsultationStatus(consultationId, ConsultationStatus.CANCELLED)
+        }
+    }
+
+    fun addPrescriptionToCart(items: List<PrescriptionItem>, onComplete: () -> Unit = {}) {
+        val (sampleItems, realItems) = items.partition { AyurbotSampleData.isSampleId(it.medicineId) }
+        viewModelScope.launch {
+            _isBusy.value = true
+            var addedCount = 0
+            if (sampleItems.isNotEmpty()) {
+                val merged = _sampleCart.value.toMutableList()
+                sampleItems.forEach { rxItem ->
+                    val med = AyurbotSampleData.sampleMedicines.firstOrNull { it.id == rxItem.medicineId }
+                    val maxAllowed = med?.maxOrderableQty() ?: 0
+                    if (maxAllowed > 0) {
+                        val qty = rxItem.quantity.coerceIn(1, maxAllowed).toLong()
+                        val idx = merged.indexOfFirst { it.medicineId == rxItem.medicineId }
+                        if (idx >= 0) {
+                            merged[idx] = merged[idx].copy(quantity = (merged[idx].quantity + qty).coerceAtMost(maxAllowed.toLong()))
+                        } else {
+                            merged.add(
+                                CartItem(
+                                    id = rxItem.medicineId,
+                                    medicineId = rxItem.medicineId,
+                                    medicineName = rxItem.medicineName,
+                                    sellerId = rxItem.sellerId,
+                                    sellerOwnerUid = rxItem.sellerOwnerUid,
+                                    sellerName = rxItem.sellerName,
+                                    unitPriceInr = rxItem.unitPriceInr,
+                                    unitLabel = rxItem.unitLabel,
+                                    imageKey = rxItem.imageKey,
+                                    quantity = qty
+                                )
+                            )
+                        }
+                        addedCount++
+                    }
+                }
+                _sampleCart.value = merged
+            }
+            if (realItems.isNotEmpty()) {
+                repository.addPrescriptionToCartValidated(realItems).onSuccess { msg ->
+                    _feedback.value = msg
+                }.onFailure { err ->
+                    _feedback.value = err.localizedMessage ?: "Unable to add prescription items."
+                }
+            } else {
+                _feedback.value = "Added $addedCount prescription item(s) to cart (preview)."
+            }
+            _isBusy.value = false
+            onComplete()
         }
     }
 }

@@ -3,11 +3,16 @@ package com.example.sellers.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.i18n.AppLanguage
+import com.example.data.model.ConsultationRecord
+import com.example.data.model.ConsultationStatus
 import com.example.data.model.DoshaType
 import com.example.data.model.Medicine
 import com.example.data.model.OrderRecord
 import com.example.data.model.OrderStatus
 import com.example.data.model.PendingSignupDraft
+import com.example.data.model.PrescriptionItem
+import com.example.data.model.PrescriptionRecord
 import com.example.data.model.REVIEW_TARGET_SELLER
 import com.example.data.model.Review
 import com.example.data.model.Seller
@@ -24,6 +29,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -76,6 +82,25 @@ class SellersViewModel(
     val sellerOrders: StateFlow<UiState<List<OrderRecord>>> =
         _retryTick.flatMapLatest { repository.observeSellerOrders(currentUserId) }
             .toUiStateFlow("seller_orders")
+
+    private val _localLanguageOverride = MutableStateFlow<AppLanguage?>(null)
+
+    val preferredLanguage: StateFlow<AppLanguage> =
+        combine(userProfile, _localLanguageOverride) { profileState, overrideLang ->
+            overrideLang ?: AppLanguage.fromCode((profileState as? UiState.Success)?.data?.preferredLang)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = AppLanguage.ENGLISH
+        )
+
+    val sellerConsultations: StateFlow<UiState<List<ConsultationRecord>>> =
+        _retryTick.flatMapLatest { repository.observeSellerConsultations(currentUserId) }
+            .toUiStateFlow("seller_consultations")
+
+    val sellerPrescriptions: StateFlow<UiState<List<PrescriptionRecord>>> =
+        _retryTick.flatMapLatest { repository.observeSellerPrescriptions(currentUserId) }
+            .toUiStateFlow("seller_prescriptions")
 
     val sellerReviews: StateFlow<UiState<List<Review>>> =
         _retryTick.flatMapLatest { repository.observeReviewsByType(currentUserId, REVIEW_TARGET_SELLER) }
@@ -139,9 +164,19 @@ class SellersViewModel(
         region: String,
         licenseNumber: String,
         bio: String,
-        imageKey: String = "clinic"
+        imageKey: String = "clinic",
+        consultationFeeInr: Double = 499.0
     ) = runAction("Submitted \"$name\" for admin approval.") {
-        repository.registerSeller(name, sellerType, specialty, region, licenseNumber, bio, imageKey)
+        repository.registerSeller(
+            name = name,
+            sellerType = sellerType,
+            specialty = specialty,
+            region = region,
+            licenseNumber = licenseNumber,
+            bio = bio,
+            imageKey = imageKey,
+            consultationFeeInr = consultationFeeInr
+        )
     }
 
     fun saveMedicine(
@@ -160,7 +195,8 @@ class SellersViewModel(
         priceInr: Double,
         stockQty: Long,
         unitLabel: String,
-        imageKey: String
+        imageKey: String,
+        disclaimerAccepted: Boolean = true
     ) = runAction(
         if (existingMedicineId.isNullOrBlank()) "Submitted \"$name\" for moderation."
         else "Updated \"$name\" — sent back for admin review."
@@ -181,7 +217,8 @@ class SellersViewModel(
             priceInr = priceInr,
             stockQty = stockQty,
             unitLabel = unitLabel,
-            imageKey = imageKey
+            imageKey = imageKey,
+            disclaimerAccepted = disclaimerAccepted
         )
     }
 
@@ -207,5 +244,36 @@ class SellersViewModel(
             trackingId = trackingId,
             dispatchNote = dispatchNote
         )
+    }
+
+    fun toggleLanguage() {
+        val next = preferredLanguage.value.toggled()
+        _localLanguageOverride.value = next
+        viewModelScope.launch {
+            repository.updatePreferredLanguage(next.code)
+        }
+    }
+
+    fun confirmConsultationWithLink(consultationId: String, meetingLink: String) =
+        runAction("Consultation confirmed with call link.") {
+            repository.updateConsultationStatus(
+                consultationId = consultationId,
+                newStatus = ConsultationStatus.CONFIRMED,
+                meetingLink = meetingLink
+            )
+        }
+
+    fun completeConsultationWithRx(
+        consultation: ConsultationRecord,
+        notes: String,
+        lifestyleAdvice: String,
+        items: List<PrescriptionItem>
+    ) = runAction("E-Prescription issued to ${consultation.customerName}.") {
+        repository.createPrescription(
+            consultation = consultation,
+            notes = notes,
+            lifestyleAdvice = lifestyleAdvice,
+            items = items
+        ).map { }
     }
 }

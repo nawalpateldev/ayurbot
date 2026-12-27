@@ -737,3 +737,109 @@ test("Wishlist isolation, photoUrls cap, courier tracking, moderationNote restri
   );
 });
 
+test("Ayurbot 2.0 prakriti_assessments, consultations, and prescriptions enforce owner/seller isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const vendorDb = testEnv.authenticatedContext(VENDOR_UID).firestore();
+  const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
+  const ts = nowMinus(3000);
+
+  // Prakriti assessment owner isolation
+  await assertSucceeds(
+    aliceDb.collection("prakriti_assessments").doc("pk_1").set({
+      userId: CUSTOMER_UID,
+      language: "hi",
+      vataScore: 40,
+      pittaScore: 40,
+      kaphaScore: 20,
+      primaryDosha: "pitta",
+      headline: "संतुलित पित्त-वात प्रकृति",
+      summary: "Cooling daily routine recommended.",
+      dailyRoutine: ["Early morning walk"],
+      dietTips: ["Warm herbal water"],
+      recommendedCategories: ["churna"],
+      createdAt: ts,
+    })
+  );
+  await assertFails(otherDb.collection("prakriti_assessments").doc("pk_1").get());
+  await assertFails(
+    aliceDb.collection("prakriti_assessments").doc("pk_1").update({ headline: "Tampered" })
+  );
+
+  // Consultation booking strictly requested by customer
+  await assertSucceeds(
+    aliceDb.collection("consultations").doc("c_1").set({
+      customerUserId: CUSTOMER_UID,
+      customerName: "Alice Sharma",
+      customerPhone: "9876543210",
+      vendorId: "v_1",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya One",
+      slotDate: "Tomorrow",
+      slotTime: "11:30 AM",
+      language: "en",
+      concerns: "Looking to improve evening rest and digestion balance.",
+      feeInr: 499,
+      status: "requested",
+      meetingLink: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(otherDb.collection("consultations").doc("c_1").get());
+
+  // Non-HTTPS call link rejected
+  await assertFails(
+    vendorDb.collection("consultations").doc("c_1").update({
+      status: "confirmed",
+      meetingLink: "http://insecure.example.com",
+      updatedAt: nowMinus(500),
+    })
+  );
+
+  // Seller confirms with HTTPS link
+  await assertSucceeds(
+    vendorDb.collection("consultations").doc("c_1").update({
+      status: "confirmed",
+      meetingLink: "https://meet.google.com/abc-defg-hij",
+      updatedAt: nowMinus(400),
+    })
+  );
+
+  // Seller issues immutable e-prescription; cross-user blocked
+  await assertSucceeds(
+    vendorDb.collection("prescriptions").doc("rx_1").set({
+      consultationId: "c_1",
+      customerUserId: CUSTOMER_UID,
+      customerName: "Alice Sharma",
+      vendorId: "v_1",
+      vendorOwnerUid: VENDOR_UID,
+      vendorName: "Vaidhya One",
+      notes: "Warm nourishing evening routine.",
+      lifestyleAdvice: "Sleep before 10:30 PM.",
+      items: [
+        {
+          medicineId: "m_1",
+          medicineName: "Triphala Churna",
+          vendorId: "v_1",
+          vendorOwnerUid: VENDOR_UID,
+          vendorName: "Vaidhya One",
+          unitPriceInr: 250,
+          unitLabel: "100g",
+          imageKey: "churna",
+          dosage: "1 tsp",
+          timing: "Bedtime",
+          durationDays: 30,
+          quantity: 1,
+        },
+      ],
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(aliceDb.collection("prescriptions").doc("rx_1").get());
+  await assertFails(otherDb.collection("prescriptions").doc("rx_1").get());
+  await assertFails(
+    vendorDb.collection("prescriptions").doc("rx_1").update({ notes: "Altered" })
+  );
+});
+
+

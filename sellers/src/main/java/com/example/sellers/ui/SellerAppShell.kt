@@ -25,14 +25,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Reviews
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.LocalShipping
+import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Reviews
@@ -43,6 +45,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -57,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,9 +72,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.i18n.AppStrings
+import com.example.core.i18n.LocalAppLanguage
+import com.example.core.i18n.LocalAppStrings
+import com.example.core.i18n.stringsFor
+import com.example.data.model.ConsultationStatus
 import com.example.data.model.DoshaType
 import com.example.data.model.Medicine
 import com.example.data.model.OrderStatus
@@ -79,6 +89,7 @@ import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.sellers.viewmodel.SellersViewModel
 import com.example.ui.auth.signOutUser
+import com.example.ui.components.LanguageTogglePill
 import com.example.ui.components.OfflineBanner
 import com.example.ui.components.UiState
 import com.example.ui.components.rememberIsOnline
@@ -87,15 +98,22 @@ import com.example.ui.theme.ObsidianPrimary
 
 private enum class SellerNavDest(
     val route: String,
-    val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    CLINICS("clinics", "Clinics", Icons.Rounded.Storefront, Icons.Outlined.Storefront),
-    MEDICINES("medicines", "Medicines", Icons.Rounded.Medication, Icons.Outlined.Medication),
-    ORDERS("orders", "Orders", Icons.Rounded.LocalShipping, Icons.Outlined.LocalShipping),
-    REVIEWS("reviews", "Reviews", Icons.Rounded.Reviews, Icons.Outlined.Reviews),
-    ACCOUNT("account", "Account", Icons.Rounded.Person, Icons.Outlined.Person)
+    CLINICS("clinics", Icons.Rounded.Storefront, Icons.Outlined.Storefront),
+    MEDICINES("medicines", Icons.Rounded.Medication, Icons.Outlined.Medication),
+    CONSULTS("consults", Icons.Rounded.MedicalServices, Icons.Outlined.MedicalServices),
+    ORDERS("orders", Icons.Rounded.LocalShipping, Icons.Outlined.LocalShipping),
+    ACCOUNT("account", Icons.Rounded.Person, Icons.Outlined.Person);
+
+    fun label(strings: AppStrings): String = when (this) {
+        CLINICS -> strings.navClinics
+        MEDICINES -> strings.navMedicines
+        CONSULTS -> strings.navConsults
+        ORDERS -> strings.navOrders
+        ACCOUNT -> strings.navAccount
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,17 +128,25 @@ fun SellerAppShell(viewModel: SellersViewModel) {
     val profile = (profileState as? UiState.Success)?.data
     val sellersState by viewModel.mySellers.collectAsStateWithLifecycle()
     val medicinesState by viewModel.myMedicines.collectAsStateWithLifecycle()
+    val consultationsState by viewModel.sellerConsultations.collectAsStateWithLifecycle()
+    val prescriptionsState by viewModel.sellerPrescriptions.collectAsStateWithLifecycle()
     val ordersState by viewModel.sellerOrders.collectAsStateWithLifecycle()
     val reviewsState by viewModel.sellerReviews.collectAsStateWithLifecycle()
+    val preferredLanguage by viewModel.preferredLanguage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val feedback by viewModel.feedback.collectAsStateWithLifecycle()
     val isOnline = rememberIsOnline()
 
+    val strings = remember(preferredLanguage) { stringsFor(preferredLanguage) }
     val pendingOrderCount = (ordersState as? UiState.Success)?.data
         ?.count { it.orderStatus == OrderStatus.PLACED.key || it.orderStatus == OrderStatus.CONFIRMED.key }
         ?: 0
+    val pendingConsultCount = (consultationsState as? UiState.Success)?.data
+        ?.count { it.status == ConsultationStatus.REQUESTED.key }
+        ?: 0
 
     var currentDest by remember { mutableStateOf(SellerNavDest.CLINICS) }
+    var showReviewsScreen by remember { mutableStateOf(false) }
     var selectedSellerId by remember { mutableStateOf<String?>(null) }
     var showRegisterDialog by remember { mutableStateOf(false) }
     var medDialogTarget by remember { mutableStateOf<Pair<Seller, Medicine?>?>(null) }
@@ -132,237 +158,296 @@ fun SellerAppShell(viewModel: SellersViewModel) {
         }
     }
 
-    BackHandler(enabled = currentDest != SellerNavDest.CLINICS) {
-        currentDest = SellerNavDest.CLINICS
+    BackHandler(enabled = showReviewsScreen || currentDest != SellerNavDest.CLINICS) {
+        if (showReviewsScreen) showReviewsScreen = false else currentDest = SellerNavDest.CLINICS
     }
 
-    if (profile != null && !profile.hasCompleteCustomerDetails()) {
-        CompleteProfileScreen(
-            profile = profile,
-            role = UserRole.SELLER,
-            isBusy = isBusy,
-            title = "Complete Seller Details",
-            subtitle = "Verify your business contact details before registering clinics or fulfilling orders.",
-            serverError = feedback,
-            onSubmit = viewModel::updateProfile,
-            onSignOut = { signOutUser(credentialManager, scope) }
-        )
-        return
-    }
+    CompositionLocalProvider(
+        LocalAppLanguage provides preferredLanguage,
+        LocalAppStrings provides strings
+    ) {
+        if (profile != null && !profile.hasCompleteCustomerDetails()) {
+            CompleteProfileScreen(
+                profile = profile,
+                role = UserRole.SELLER,
+                isBusy = isBusy,
+                title = "Complete Seller Details",
+                subtitle = "Verify your business contact details before registering clinics or fulfilling orders.",
+                serverError = feedback,
+                onSubmit = viewModel::updateProfile,
+                onSignOut = { signOutUser(credentialManager, scope) }
+            )
+            return@CompositionLocalProvider
+        }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
 
-        Scaffold(
-            contentWindowInsets = WindowInsets.statusBars,
-            containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                CenterAlignedTopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
-                    ),
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
+            Scaffold(
+                contentWindowInsets = WindowInsets.statusBars,
+                containerColor = MaterialTheme.colorScheme.background,
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    CenterAlignedTopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background
+                        ),
+                        navigationIcon = {
+                            if (showReviewsScreen) {
+                                IconButton(
+                                    onClick = { showReviewsScreen = false },
+                                    modifier = Modifier.testTag("seller_reviews_back")
+                                ) {
                                     Icon(
-                                        Icons.Rounded.Storefront,
-                                        contentDescription = null,
-                                        tint = ObsidianPrimary,
-                                        modifier = Modifier.size(16.dp)
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "Back"
                                     )
                                 }
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = when (currentDest) {
-                                    SellerNavDest.CLINICS -> "Ayurbot Sellers"
-                                    SellerNavDest.MEDICINES -> "Inventory"
-                                    SellerNavDest.ORDERS -> "Fulfillment"
-                                    SellerNavDest.REVIEWS -> "Seller Reviews"
-                                    SellerNavDest.ACCOUNT -> "Seller Account"
-                                },
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.primary
+                        },
+                        title = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Rounded.Storefront,
+                                            contentDescription = null,
+                                            tint = ObsidianPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (showReviewsScreen) {
+                                        strings.navReviews
+                                    } else {
+                                        when (currentDest) {
+                                            SellerNavDest.CLINICS -> "Ayurbot Sellers"
+                                            SellerNavDest.MEDICINES -> strings.navMedicines
+                                            SellerNavDest.CONSULTS -> strings.navConsults
+                                            SellerNavDest.ORDERS -> strings.navOrders
+                                            SellerNavDest.ACCOUNT -> strings.navAccount
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        },
+                        actions = {
+                            LanguageTogglePill(
+                                language = preferredLanguage,
+                                onToggle = viewModel::toggleLanguage,
+                                modifier = Modifier.padding(end = 8.dp)
                             )
                         }
-                    }
-                )
-            },
-            bottomBar = {
-                if (!useRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
-                        SellerNavDest.entries.forEach { dest ->
-                            val selected = currentDest == dest
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { currentDest = dest },
-                                icon = { SellerNavIcon(dest, selected, pendingOrderCount) },
-                                label = { Text(dest.label, maxLines = 1) },
-                                modifier = Modifier.testTag("seller_nav_${dest.route}")
-                            )
+                    )
+                },
+                bottomBar = {
+                    if (!useRail && !showReviewsScreen) {
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            SellerNavDest.entries.forEach { dest ->
+                                val selected = currentDest == dest
+                                val labelText = dest.label(strings)
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { currentDest = dest },
+                                    icon = { SellerNavIcon(dest, selected, pendingOrderCount, pendingConsultCount, labelText) },
+                                    label = { Text(labelText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    modifier = Modifier.testTag("seller_nav_${dest.route}")
+                                )
+                            }
                         }
                     }
                 }
-            }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (useRail) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .windowInsetsPadding(WindowInsets.navigationBars)
-                    ) {
-                        Spacer(Modifier.weight(0.2f))
-                        SellerNavDest.entries.forEach { dest ->
-                            val selected = currentDest == dest
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = { currentDest = dest },
-                                icon = { SellerNavIcon(dest, selected, pendingOrderCount) },
-                                label = { Text(dest.label) },
-                                modifier = Modifier.testTag("seller_rail_${dest.route}")
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
-
-                Box(
-                    contentAlignment = Alignment.TopCenter,
+            ) { innerPadding ->
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.background)
+                        .fillMaxSize()
+                        .padding(innerPadding)
                 ) {
-                    Column(
+                    if (useRail) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                        ) {
+                            Spacer(Modifier.weight(0.2f))
+                            SellerNavDest.entries.forEach { dest ->
+                                val selected = !showReviewsScreen && currentDest == dest
+                                val labelText = dest.label(strings)
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = {
+                                        showReviewsScreen = false
+                                        currentDest = dest
+                                    },
+                                    icon = { SellerNavIcon(dest, selected, pendingOrderCount, pendingConsultCount, labelText) },
+                                    label = { Text(labelText, maxLines = 1) },
+                                    modifier = Modifier.testTag("seller_rail_${dest.route}")
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.TopCenter,
                         modifier = Modifier
-                            .widthIn(max = 760.dp)
-                            .fillMaxSize()
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.background)
                     ) {
-                        OfflineBanner(
-                            isOnline = isOnline,
-                            message = "You're offline. Showing cached data — reconnect to sync orders and inventory."
-                        )
-                        when (currentDest) {
-                            SellerNavDest.CLINICS -> SellerClinicsTab(
-                                sellersState = sellersState,
-                                selectedSellerId = selectedSellerId,
-                                onSelectSeller = {
-                                    selectedSellerId = it
-                                    currentDest = SellerNavDest.MEDICINES
-                                },
-                                onRegisterClick = { showRegisterDialog = true },
-                                onRetry = viewModel::retryAll
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 760.dp)
+                                .fillMaxSize()
+                        ) {
+                            OfflineBanner(
+                                isOnline = isOnline,
+                                message = strings.offlineSeller
                             )
+                            if (showReviewsScreen) {
+                                SellerReviewsTab(
+                                    sellersState = sellersState,
+                                    reviewsState = reviewsState,
+                                    onRetry = viewModel::retryAll
+                                )
+                            } else when (currentDest) {
+                                SellerNavDest.CLINICS -> SellerClinicsTab(
+                                    sellersState = sellersState,
+                                    selectedSellerId = selectedSellerId,
+                                    onSelectSeller = {
+                                        selectedSellerId = it
+                                        currentDest = SellerNavDest.MEDICINES
+                                    },
+                                    onRegisterClick = { showRegisterDialog = true },
+                                    onRetry = viewModel::retryAll
+                                )
 
-                            SellerNavDest.MEDICINES -> SellerMedicinesTab(
-                                sellersState = sellersState,
-                                medicinesState = medicinesState,
-                                selectedSellerId = selectedSellerId,
-                                isBusy = isBusy,
-                                onSelectSeller = { selectedSellerId = it },
-                                onRegisterSeller = { showRegisterDialog = true },
-                                onAddMedicine = { seller -> medDialogTarget = seller to null },
-                                onEditMedicine = { seller, med -> medDialogTarget = seller to med },
-                                onDeleteMedicine = viewModel::deleteMedicine,
-                                onRetry = viewModel::retryAll
-                            )
+                                SellerNavDest.MEDICINES -> SellerMedicinesTab(
+                                    sellersState = sellersState,
+                                    medicinesState = medicinesState,
+                                    selectedSellerId = selectedSellerId,
+                                    isBusy = isBusy,
+                                    onSelectSeller = { selectedSellerId = it },
+                                    onRegisterSeller = { showRegisterDialog = true },
+                                    onAddMedicine = { seller -> medDialogTarget = seller to null },
+                                    onEditMedicine = { seller, med -> medDialogTarget = seller to med },
+                                    onDeleteMedicine = viewModel::deleteMedicine,
+                                    onRetry = viewModel::retryAll
+                                )
 
-                            SellerNavDest.ORDERS -> SellerOrdersTab(
-                                ordersState = ordersState,
-                                isBusy = isBusy,
-                                onAdvanceStatus = viewModel::advanceOrderStatus,
-                                onRetry = viewModel::retryAll
-                            )
+                                SellerNavDest.CONSULTS -> SellerConsultsTab(
+                                    consultationsState = consultationsState,
+                                    prescriptionsState = prescriptionsState,
+                                    medicinesState = medicinesState,
+                                    isBusy = isBusy,
+                                    onConfirmWithLink = viewModel::confirmConsultationWithLink,
+                                    onIssuePrescription = viewModel::completeConsultationWithRx,
+                                    onRetry = viewModel::retryAll
+                                )
 
-                            SellerNavDest.REVIEWS -> SellerReviewsTab(
-                                sellersState = sellersState,
-                                reviewsState = reviewsState,
-                                onRetry = viewModel::retryAll
-                            )
+                                SellerNavDest.ORDERS -> SellerOrdersTab(
+                                    ordersState = ordersState,
+                                    isBusy = isBusy,
+                                    onAdvanceStatus = viewModel::advanceOrderStatus,
+                                    onRetry = viewModel::retryAll
+                                )
 
-                            SellerNavDest.ACCOUNT -> SellerAccountTab(
-                                profile = profile,
-                                isBusy = isBusy,
-                                onSaveProfile = viewModel::updateProfile,
-                                onSignOut = { signOutUser(credentialManager, scope) }
-                            )
+                                SellerNavDest.ACCOUNT -> SellerAccountTab(
+                                    profile = profile,
+                                    isBusy = isBusy,
+                                    onOpenReviews = { showReviewsScreen = true },
+                                    onSaveProfile = viewModel::updateProfile,
+                                    onSignOut = { signOutUser(credentialManager, scope) }
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-    }
 
-    if (showRegisterDialog) {
-        RegisterSellerDialog(
-            isBusy = isBusy,
-            onDismiss = { showRegisterDialog = false },
-            onSubmit = { name, type, specialty, region, license, bio, imageKey ->
-                viewModel.registerSeller(name, type, specialty, region, license, bio, imageKey)
-                showRegisterDialog = false
-            }
-        )
-    }
+        if (showRegisterDialog) {
+            RegisterSellerDialog(
+                isBusy = isBusy,
+                onDismiss = { showRegisterDialog = false },
+                onSubmit = { name, type, specialty, region, license, bio, imageKey, consultFee ->
+                    viewModel.registerSeller(name, type, specialty, region, license, bio, imageKey, consultFee)
+                    showRegisterDialog = false
+                }
+            )
+        }
 
-    medDialogTarget?.let { (seller, existing) ->
-        SaveMedicineDialog(
-            seller = seller,
-            existing = existing,
-            isBusy = isBusy,
-            onDismiss = { medDialogTarget = null },
-            onSubmit = { name, brand, cat, dosha, desc, sym, dis, usage, ing, dosage, price, stock, unit, img ->
-                viewModel.saveMedicine(
-                    seller = seller,
-                    existingMedicineId = existing?.id,
-                    name = name,
-                    brandName = brand,
-                    category = cat,
-                    doshaSuitability = dosha,
-                    description = desc,
-                    symptoms = sym,
-                    diseases = dis,
-                    usageInstructions = usage,
-                    ingredients = ing,
-                    dosage = dosage,
-                    priceInr = price,
-                    stockQty = stock,
-                    unitLabel = unit,
-                    imageKey = img
-                )
-                medDialogTarget = null
-            }
-        )
+        medDialogTarget?.let { (seller, existing) ->
+            SaveMedicineDialog(
+                seller = seller,
+                existing = existing,
+                isBusy = isBusy,
+                onDismiss = { medDialogTarget = null },
+                onSubmit = { name, brand, cat, dosha, desc, sym, dis, usage, ing, dosage, price, stock, unit, img, disclaimerAccepted ->
+                    viewModel.saveMedicine(
+                        seller = seller,
+                        existingMedicineId = existing?.id,
+                        name = name,
+                        brandName = brand,
+                        category = cat,
+                        doshaSuitability = dosha,
+                        description = desc,
+                        symptoms = sym,
+                        diseases = dis,
+                        usageInstructions = usage,
+                        ingredients = ing,
+                        dosage = dosage,
+                        priceInr = price,
+                        stockQty = stock,
+                        unitLabel = unit,
+                        imageKey = img,
+                        disclaimerAccepted = disclaimerAccepted
+                    )
+                    medDialogTarget = null
+                }
+            )
+        }
     }
 }
 
 @Composable
-private fun SellerNavIcon(dest: SellerNavDest, selected: Boolean, pendingOrderCount: Int) {
-    if (dest == SellerNavDest.ORDERS && pendingOrderCount > 0) {
-        BadgedBox(badge = { Badge { Text(pendingOrderCount.toString()) } }) {
+private fun SellerNavIcon(
+    dest: SellerNavDest,
+    selected: Boolean,
+    pendingOrderCount: Int,
+    pendingConsultCount: Int,
+    contentDescription: String
+) {
+    val badgeCount = when (dest) {
+        SellerNavDest.ORDERS -> pendingOrderCount
+        SellerNavDest.CONSULTS -> pendingConsultCount
+        else -> 0
+    }
+    if (badgeCount > 0) {
+        BadgedBox(badge = { Badge { Text(badgeCount.toString()) } }) {
             Icon(
                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                contentDescription = dest.label
+                contentDescription = contentDescription
             )
         }
     } else {
         Icon(
             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-            contentDescription = dest.label
+            contentDescription = contentDescription
         )
     }
 }
@@ -371,6 +456,7 @@ private fun SellerNavIcon(dest: SellerNavDest, selected: Boolean, pendingOrderCo
 private fun SellerAccountTab(
     profile: UserProfile?,
     isBusy: Boolean,
+    onOpenReviews: () -> Unit,
     onSaveProfile: (
         firstName: String,
         lastName: String,
@@ -413,6 +499,41 @@ private fun SellerAccountTab(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
+            }
+        }
+
+        Surface(
+            onClick = onOpenReviews,
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("seller_open_reviews_card")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(14.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Reviews,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Customer Reviews & Ratings", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "View verified buyer feedback and photos for your clinics.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                OutlinedButton(onClick = onOpenReviews) {
+                    Text("View")
+                }
             }
         }
 

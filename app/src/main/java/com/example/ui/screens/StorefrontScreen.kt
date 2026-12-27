@@ -94,6 +94,7 @@ import com.example.ui.components.RatingPill
 import com.example.ui.components.ReviewCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
+import com.example.ui.components.DmraBadge
 import com.example.ui.components.StockStatusBadge
 import com.example.ui.components.UiState
 import com.example.ui.components.WriteReviewDialog
@@ -751,6 +752,11 @@ fun StorefrontScreen(
                         MaterialTheme.colorScheme.onSurface
                     )
                 }
+
+                DmraBadge(
+                    dmraStatus = med.dmraStatus,
+                    showTraditionalUse = true
+                )
 
                 if (med.brandName.isNotBlank()) {
                     Text(

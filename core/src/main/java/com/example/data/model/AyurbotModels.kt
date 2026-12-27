@@ -150,6 +150,7 @@ data class UserProfile(
     val role: String = UserRole.CUSTOMER.key,
     val accountStatus: String = "active",
     val profileCompleted: Boolean = false,
+    val preferredLang: String = "en",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -198,6 +199,8 @@ data class Seller(
     val imageKey: String = "clinic",
     val approvalStatus: String = ApprovalStatus.PENDING.key,
     val moderationNote: String = "",
+    val consultationFeeInr: Double = 499.0,
+    val languagesSpoken: List<String> = listOf("en", "hi"),
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 )
@@ -226,6 +229,9 @@ data class Medicine(
     val approvalStatus: String = ApprovalStatus.PENDING.key,
     val sellerApprovalStatus: String = ApprovalStatus.PENDING.key,
     val moderationNote: String = "",
+    val dmraStatus: String = "screened",
+    val dmraFlaggedTerms: List<String> = emptyList(),
+    val disclaimerAccepted: Boolean = true,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 ) {
@@ -337,3 +343,83 @@ fun List<Review>.ratingFor(targetType: String, targetId: String): RatingSummary 
         count = matching.size
     )
 }
+
+enum class ConsultationStatus(val key: String, val label: String) {
+    REQUESTED("requested", "Requested"),
+    CONFIRMED("confirmed", "Confirmed"),
+    COMPLETED("completed", "Completed"),
+    CANCELLED("cancelled", "Cancelled");
+
+    companion object {
+        fun fromKey(raw: String?): ConsultationStatus =
+            entries.firstOrNull { it.key.equals(raw, ignoreCase = true) } ?: REQUESTED
+    }
+}
+
+@Keep
+data class ConsultationRecord(
+    val id: String = "",
+    val customerUserId: String = "",
+    val customerName: String = "",
+    val customerPhone: String = "",
+    val sellerId: String = "",
+    val sellerOwnerUid: String = "",
+    val sellerName: String = "",
+    val slotDate: String = "",
+    val slotTime: String = "",
+    val language: String = "en",
+    val concerns: String = "",
+    val feeInr: Double = 499.0,
+    val status: String = ConsultationStatus.REQUESTED.key,
+    val meetingLink: String = "",
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
+)
+
+@Keep
+data class PrescriptionItem(
+    val medicineId: String = "",
+    val medicineName: String = "",
+    val sellerId: String = "",
+    val sellerOwnerUid: String = "",
+    val sellerName: String = "",
+    val unitPriceInr: Double = 0.0,
+    val unitLabel: String = "",
+    val imageKey: String = "churna",
+    val dosage: String = "",
+    val timing: String = "",
+    val durationDays: Int = 30,
+    val quantity: Int = 1
+)
+
+@Keep
+data class PrescriptionRecord(
+    val id: String = "",
+    val consultationId: String = "",
+    val customerUserId: String = "",
+    val customerName: String = "",
+    val sellerId: String = "",
+    val sellerOwnerUid: String = "",
+    val sellerName: String = "",
+    val notes: String = "",
+    val lifestyleAdvice: String = "",
+    val items: List<PrescriptionItem> = emptyList(),
+    val createdAt: Timestamp? = null
+)
+
+@Keep
+data class PrakritiAssessmentRecord(
+    val id: String = "",
+    val userId: String = "",
+    val language: String = "en",
+    val vataScore: Int = 33,
+    val pittaScore: Int = 33,
+    val kaphaScore: Int = 34,
+    val primaryDosha: String = DoshaType.TRIDOSHA.key,
+    val headline: String = "",
+    val summary: String = "",
+    val dailyRoutine: List<String> = emptyList(),
+    val dietTips: List<String> = emptyList(),
+    val recommendedCategories: List<String> = emptyList(),
+    val createdAt: Timestamp? = null
+)

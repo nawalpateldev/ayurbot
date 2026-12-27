@@ -1,7 +1,8 @@
 # Ayurbot — Authentication & Email OTP Specification
 
-> **Status**: Mobile split **Sign In / Sign Up** UI and live **Google Sign-In** (Jetpack Credential Manager) are active today. Email/Password and **Email OTP** flows await deployment of the standalone **`ayurbot-backend`** Laravel API + mail queue (SMTP / SendGrid / Resend).  
+> **Status**: Mobile split **Sign In / Sign Up** UI and live **Google Sign-In** (Jetpack Credential Manager) are active today. **Firebase App Check** protects Firestore & Firebase AI Logic requests (`reCAPTCHA Enterprise` in release, Debug provider in debug). Email/Password and **Email OTP** flows await deployment of the standalone **`ayurbot-backend`** Laravel API + mail queue (SMTP / SendGrid / Resend).  
 > **Honesty Rule**: The mobile client must **never** fake/simulate OTP codes, call unprovisioned client-side email/password SDKs, call `signInAnonymously()`, or silently redirect Email Sign-Up into Google Sign-In.
+> **Sellers App Setup**: Before production release, register `in.ayurbot.sellers` (with debug, upload, and Play App Signing SHA-1/SHA-256) in Firebase Console and place its `google-services.json` under `sellers/`.
 
 ---
 

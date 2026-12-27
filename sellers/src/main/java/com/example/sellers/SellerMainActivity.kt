@@ -18,8 +18,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.R as CoreR
+import com.example.core.security.configureAppCheck
 import com.example.data.model.PendingSignupDraft
 import com.example.data.repository.AyurbotRepository
+import com.example.sellers.BuildConfig
 import com.example.sellers.ui.SellerAppShell
 import com.example.sellers.viewmodel.SellersViewModel
 import com.example.ui.auth.AuthScreen
@@ -32,6 +34,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 class SellerMainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent, BuildConfig.DEBUG)
         enableEdgeToEdge()
         setContent {
             AyurbotTheme {

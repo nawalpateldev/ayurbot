@@ -59,6 +59,7 @@ import com.example.data.model.ratingFor
 import com.example.ui.components.ApprovalBadge
 import com.example.ui.components.AyurImage
 import com.example.ui.components.ConfirmDialog
+import com.example.ui.components.DmraBadge
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.LoadingPanel
 import com.example.ui.components.OrderTrackingTimeline
@@ -163,7 +164,7 @@ internal fun SellerClinicsTab(
                                     ApprovalBadge(seller.approvalStatus)
                                 }
                                 Text(
-                                    "License: ${seller.licenseNumber} • ${seller.specialty}",
+                                    "License: ${seller.licenseNumber} • ${seller.specialty} • Consult: ${formatInr(seller.consultationFeeInr)}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.secondary
                                 )
@@ -361,9 +362,13 @@ internal fun SellerMedicinesTab(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                             Spacer(Modifier.height(6.dp))
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
                                                 ApprovalBadge(med.approvalStatus)
                                                 StockStatusBadge(stockQty = med.stockQty)
+                                                DmraBadge(dmraStatus = med.dmraStatus)
                                             }
                                         }
                                     }

@@ -11,15 +11,20 @@
 - [x] Open Guest Storefront without login wall + guest cart sync on sign-in.
 - [x] Strict multi-field Ayurvedic search engine (`MedicineSearchEngine`) + unit tests.
 - [x] Split two-tab Sign In / Sign Up UI keeping Google Sign-In live and honest Email OTP pending notice.
-- [ ] Live stock badges (*In Stock / Low Stock / Out of Stock*), disabled purchase buttons at `0`, quantity clamping to `stockQty`.
-- [ ] Atomic Firestore checkout transaction checking & decrementing `stockQty`, plus phone/address validation & invoice breakdown.
-- [ ] Restricting *Rate Medicine / Rate Seller* strictly to delivered/completed orders (never cancelled).
-- [ ] Zero-permission **Android Photo Picker** review photo attachments (up to 3 compressed EXIF-stripped images) + *"With Photos"* filter & zoomable preview.
-- [ ] Connectivity observer, animated offline banner, and working **Retry** actions on all error states.
-- [ ] Wishlist (guest in-memory + signed-in cloud `/users/{uid}/wishlist/{medId}`) & Recently Viewed strip.
-- [ ] Vendor Portal upgrades: low-stock indicators, courier/tracking/dispatch note dialog, `moderationNote` display, multi-clinic switcher.
-- [ ] Material 3 deprecation cleanup (`SecondaryTabRow`, `PrimaryScrollableTabRow`, `topAppBarColors`, `Icons.AutoMirrored.Rounded.Login`, `Locale.forLanguageTag("en-IN")`).
-- [ ] Firestore rules update + emulator rules test suite + JVM unit tests.
+- [x] Live stock badges (*In Stock / Low Stock / Out of Stock*), disabled purchase buttons at `0`, quantity clamping to `stockQty`.
+- [x] Atomic Firestore checkout transaction checking & decrementing `stockQty`, plus phone/address validation & invoice breakdown.
+- [x] Restricting *Rate Medicine / Rate Seller* strictly to delivered/completed orders (never cancelled).
+- [x] Zero-permission **Android Photo Picker** review photo attachments (up to 3 compressed EXIF-stripped images) + *"With Photos"* filter & zoomable preview.
+- [x] Connectivity observer, animated offline banner, and working **Retry** actions on all error states.
+- [x] Wishlist (guest in-memory + signed-in cloud `/users/{uid}/wishlist/{medId}`) & Recently Viewed strip.
+- [x] Seller Portal upgrades: standalone `:sellers` app (`in.ayurbot.sellers`), low-stock indicators, courier/tracking/dispatch note dialog, `moderationNote` display, multi-clinic switcher.
+- [x] Material 3 deprecation cleanup (`SecondaryTabRow`, `PrimaryScrollableTabRow`, `topAppBarColors`, `Icons.AutoMirrored.Rounded.Login`, `Locale.forLanguageTag("en-IN")`).
+- [x] **Ayurbot 2.0 — AI Prakriti Quiz & Streaming Bilingual Assistant** via **Firebase AI Logic (`Firebase.ai`) + App Check** (zero API key, non-diagnostic safety guardrails, retryable error states).
+- [x] **Ayurbot 2.0 — Vaidya Tele-Consultations & One-Tap E-Prescriptions** (HTTPS meeting-link confirmation, in-app Rx builder, validated *"Add All Rx Items to Cart"*).
+- [x] **Ayurbot 2.0 — DMRA 1954 Claim Compliance Engine** (live EN/Hinglish/HI screening, hard blocks on prohibited claims, mandatory Seller disclaimer checkbox, *"DMRA Screened"* / *"Wellness Support • Traditional Use"* badges).
+- [x] **Ayurbot 2.0 — Bilingual EN / HI Toggle** persisted in `users.preferredLang` across `:app` and `:sellers`.
+- [x] Firestore rules update + rules deployment + emulator rules test suite + JVM unit tests (`DmraComplianceEngineTest`, `ConsultationAndLanguageTest`).
+- [ ] Register `in.ayurbot.sellers` (with debug, upload, and Play App Signing SHA-1/SHA-256) in Firebase Console and drop `google-services.json` into `sellers/`.
 
 ### Phase B — `ayurbot-backend` Foundation & Email OTP *(Separate Repo)*
 - Initialize standalone `ayurbot-backend` repo (Laravel 11+ API, MySQL/PostgreSQL, Redis/Horizon, Docker Compose, GitHub Actions CI).

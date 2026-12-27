@@ -52,3 +52,9 @@ val DarkCoral = Color(0xFFF09A8A)
 val DarkOnBackground = Color(0xFFF3F4F6)
 val DarkMutedText = Color(0xFF9FA6B2)
 val DarkOutline = Color(0xFF3A404C)
+
+// Semantic Dosha Balance Visualization Accents
+val VataSlate = Color(0xFF5D738E)
+val PittaAmber = Color(0xFFC87D2F)
+val KaphaSage = Color(0xFF3E7D60)
+
